@@ -1,0 +1,90 @@
+import type { NextRequest } from "next/server";
+
+const MAX_JSON_BYTES = 16_384; // 16 KB
+const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_REQUESTS_PER_WINDOW = 15;
+const MAX_TRACKED_KEYS = 2_000;
+
+const bucketMap = new Map<string, number[]>();
+
+function getClientKey(request: NextRequest, scope: string): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const ip =
+    forwarded?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "local";
+  return `${scope}:${ip}`;
+}
+
+export function checkRateLimit(
+  request: NextRequest,
+  scope: string
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const key = getClientKey(request, scope);
+
+  if (bucketMap.size > MAX_TRACKED_KEYS) {
+    bucketMap.clear();
+  }
+
+  const timestamps = (bucketMap.get(key) ?? []).filter(
+    (ts) => now - ts < WINDOW_MS
+  );
+
+  if (timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
+    const oldest = timestamps[0] ?? now;
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((WINDOW_MS - (now - oldest)) / 1000)
+    );
+    bucketMap.set(key, timestamps);
+    return { allowed: false, retryAfterSec };
+  }
+
+  timestamps.push(now);
+  bucketMap.set(key, timestamps);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function parseBoundedJson(
+  request: NextRequest
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: "La requête dépasse la taille maximale autorisée.",
+    };
+  }
+
+  let rawText: string;
+  try {
+    rawText = await request.text();
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      error: "Corps de requête illisible.",
+    };
+  }
+
+  if (Buffer.byteLength(rawText, "utf8") > MAX_JSON_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: "La requête dépasse la taille maximale autorisée.",
+    };
+  }
+
+  try {
+    const data: unknown = JSON.parse(rawText);
+    return { ok: true, data };
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      error: "Format JSON invalide.",
+    };
+  }
+}
