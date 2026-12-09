@@ -138,7 +138,7 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
                 <span>L&apos;expérience scénique</span>
               </div>
               <h2 className="mt-3 font-display text-2xl font-semibold text-white">
-                Une dramaturgie pensée pour marquer durablement vos invités
+                Le spectacle
               </h2>
               <p className="mt-4 text-base leading-relaxed text-slate-300">
                 {show.experienceDescription}
@@ -163,10 +163,10 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
             <section className="glass-panel rounded-3xl p-6 sm:p-8">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
                 <Wrench className="h-3.5 w-3.5 text-violet-400" />
-                <span>Informations techniques générales</span>
+                <span>Fiche technique</span>
               </div>
               <h2 className="mt-3 font-display text-2xl font-semibold text-white">
-                Déploiement, prérequis et sécurité
+                Sur place
               </h2>
 
               <dl className="mt-6 divide-y divide-white/[0.07]">
@@ -209,7 +209,7 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
           </div>
 
           {/* Colonne droite : Panneau de réservation sticky */}
-          <aside className="space-y-6 lg:sticky lg:top-28 lg:col-span-4">
+          <aside className="space-y-6 lg:sticky lg:top-24 lg:col-span-4">
             <div className="glass-panel rounded-3xl p-6 sm:p-7">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 text-xs font-semibold text-violet-200">
@@ -312,14 +312,14 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
                   href={`/reserver?spectacle=${show.slug}`}
                   className="btn-primary flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold"
                 >
-                  <span>Demander un devis</span>
+                  <span>Réserver</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
                 <Link
                   href="/contact"
                   className="btn-secondary flex w-full items-center justify-center rounded-full px-6 py-3 text-xs font-semibold text-slate-200"
                 >
-                  Parler à un producteur technique
+                  Une question
                 </Link>
               </div>
             </div>
@@ -364,7 +364,7 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
                 Continuer l&apos;exploration
               </p>
               <h2 className="mt-2 font-display text-3xl font-semibold text-white">
-                Spectacles similaires
+                Autres spectacles
               </h2>
             </div>
             <Link

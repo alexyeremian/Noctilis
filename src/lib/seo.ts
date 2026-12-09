@@ -4,9 +4,9 @@ export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || "https://noctilis.fr";
 
 export const SITE_NAME = "NOCTILIS";
-export const SITE_TAGLINE = "Scènes célestes & spectacles augmentés";
+export const SITE_TAGLINE = "Spectacles lumineux, à réserver ou à proposer";
 export const SITE_DESCRIPTION =
-  "Découvrez, comparez et réservez des spectacles technologiques et lumineux d'exception : drone shows, laser shows, mapping vidéo architectural, expériences immersives et performances robotiques.";
+  "Place de marché de spectacles lumineux : drones, lasers, mapping, immersif, robotique. Réservez pour un mariage, une fête ou une entreprise, ou proposez votre création.";
 
 export function buildOrganizationJsonLd() {
   return {

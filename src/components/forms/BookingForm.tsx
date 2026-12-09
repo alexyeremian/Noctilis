@@ -12,12 +12,12 @@ import {
   CreditCard,
   Loader2,
   MapPin,
-  ShieldCheck,
   Sparkles,
   Users,
 } from "lucide-react";
 import { SHOWS, getShowBySlug } from "@/data/shows";
 import { AvailabilityPreview } from "@/components/shows/AvailabilityPreview";
+import { BudgetPicker } from "@/components/forms/BudgetPicker";
 import {
   ATTENDEE_OPTIONS,
   BUDGET_OPTIONS,
@@ -51,7 +51,7 @@ export function BookingForm() {
   const [companyName, setCompanyName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [eventType, setEventType] = useState("entreprise");
+  const [eventType, setEventType] = useState("");
   const [eventDate, setEventDate] = useState(initialDate);
   const [location, setLocation] = useState("");
   const [attendees, setAttendees] = useState("300-1000");
@@ -190,11 +190,8 @@ export function BookingForm() {
         </div>
 
         <p className="mt-6 text-sm leading-relaxed text-slate-300">
-          Un producteur NOCTILIS analyse dès à présent la faisabilité technique
-          de votre site ainsi que la disponibilité des équipes artistiques. Vous
-          recevrez une proposition chiffrée détaillée par e-mail à{" "}
-          <strong className="text-white">{booking.email}</strong> sous 24 heures
-          ouvrées.
+          Demande enregistrée. Une réponse part à{" "}
+          <strong className="text-white">{booking.email}</strong> sous 24 h.
         </p>
 
         <dl className="mt-7 grid gap-4 rounded-2xl border border-white/10 bg-[#070912] p-5 text-sm sm:grid-cols-2">
@@ -281,13 +278,12 @@ export function BookingForm() {
         noValidate
         className="glass-panel rounded-3xl p-6 sm:p-9 lg:col-span-8"
       >
-        <div className="border-b border-white/10 pb-6">
+        <div className="border-b border-white/10 pb-5">
           <h2 className="font-display text-2xl font-semibold text-white">
-            Votre projet de spectacle
+            Réserver
           </h2>
           <p className="mt-1.5 text-sm text-slate-400">
-            Remplissez les informations ci-dessous pour recevoir un devis précis
-            et poser une option sans engagement sur la date souhaitée.
+            Date, lieu, budget. Réponse sous 24 h.
           </p>
         </div>
 
@@ -306,20 +302,18 @@ export function BookingForm() {
           <div>
             <label
               htmlFor="booking-show"
-              className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+              className="field-label"
             >
-              Spectacle sélectionné
+              Spectacle
             </label>
             <select
               id="booking-show"
               name="showSlug"
               value={showSlug}
               onChange={(e) => setShowSlug(e.target.value)}
-              className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+              className="field-control"
             >
-              <option value="">
-                Je souhaite une recommandation sur mesure Noctilis
-              </option>
+              <option value="">Pas encore choisi</option>
               {SHOWS.map((show) => (
                 <option key={show.slug} value={show.slug}>
                   {show.title} — {show.categoryLabel} ({show.priceLabel})
@@ -333,9 +327,9 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-fullname"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Nom et prénom *
+                Nom
               </label>
               <input
                 id="booking-fullname"
@@ -345,7 +339,7 @@ export function BookingForm() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Ex. Camille Laurent"
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
               {fieldErrors.fullName && (
                 <p className="mt-1.5 text-xs text-rose-300">
@@ -357,9 +351,9 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-company"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Entreprise / Organisation (optionnel)
+                Société, si besoin
               </label>
               <input
                 id="booking-company"
@@ -368,16 +362,16 @@ export function BookingForm() {
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 placeholder="Ex. Maison Lumière ou Ville de Lyon"
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
             </div>
 
             <div>
               <label
                 htmlFor="booking-email"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Adresse e-mail *
+                E-mail
               </label>
               <input
                 id="booking-email"
@@ -387,7 +381,7 @@ export function BookingForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="camille@entreprise.fr"
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
               {fieldErrors.email && (
                 <p className="mt-1.5 text-xs text-rose-300">
@@ -399,9 +393,9 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-phone"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Téléphone *
+                Téléphone
               </label>
               <input
                 id="booking-phone"
@@ -411,7 +405,7 @@ export function BookingForm() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+33 6 12 34 56 78"
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
               {fieldErrors.phone && (
                 <p className="mt-1.5 text-xs text-rose-300">
@@ -426,31 +420,37 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-event-type"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Type d&apos;événement *
+                Occasion
               </label>
               <select
                 id="booking-event-type"
                 name="eventType"
                 value={eventType}
                 onChange={(e) => setEventType(e.target.value)}
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               >
+                <option value="">Mariage, fête, entreprise…</option>
                 {EVENT_TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </select>
+              {fieldErrors.eventType && (
+                <p className="mt-1.5 text-xs text-rose-300">
+                  {fieldErrors.eventType[0]}
+                </p>
+              )}
             </div>
 
             <div>
               <label
                 htmlFor="booking-date"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Date souhaitée *
+                Date
               </label>
               <input
                 id="booking-date"
@@ -459,7 +459,7 @@ export function BookingForm() {
                 required
                 value={eventDate}
                 onChange={(e) => setEventDate(e.target.value)}
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
               {fieldErrors.eventDate && (
                 <p className="mt-1.5 text-xs text-rose-300">
@@ -471,9 +471,9 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-location"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Lieu ou ville de l&apos;événement *
+                Lieu
               </label>
               <input
                 id="booking-location"
@@ -483,7 +483,7 @@ export function BookingForm() {
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Ex. Château de Chantilly, Cannes, Paris 8e..."
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               />
               {fieldErrors.location && (
                 <p className="mt-1.5 text-xs text-rose-300">
@@ -495,16 +495,16 @@ export function BookingForm() {
             <div>
               <label
                 htmlFor="booking-attendees"
-                className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+                className="field-label"
               >
-                Nombre approximatif de participants *
+                Public
               </label>
               <select
                 id="booking-attendees"
                 name="attendees"
                 value={attendees}
                 onChange={(e) => setAttendees(e.target.value)}
-                className="input-dark h-12 w-full rounded-xl px-4 text-sm"
+                className="field-control"
               >
                 {ATTENDEE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -515,34 +515,20 @@ export function BookingForm() {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="booking-budget"
-              className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
-            >
-              Budget envisagé *
-            </label>
-            <select
-              id="booking-budget"
-              name="budgetRange"
-              value={budgetRange}
-              onChange={(e) => setBudgetRange(e.target.value)}
-              className="input-dark h-12 w-full rounded-xl px-4 text-sm"
-            >
-              {BUDGET_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <BudgetPicker
+            id="booking-budget"
+            value={budgetRange}
+            onChange={setBudgetRange}
+            error={fieldErrors.budgetRange?.[0]}
+            legend="Budget"
+          />
 
           <div>
             <label
               htmlFor="booking-details"
-              className="mb-2 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+              className="field-label"
             >
-              Informations complémentaires
+              Précisions
             </label>
             <textarea
               id="booking-details"
@@ -550,16 +536,13 @@ export function BookingForm() {
               rows={4}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
-              placeholder="Précisez vos envies créatives, contraintes du lieu (intérieur/extérieur, hauteur, horaire), présence d'un logo ou d'une musique spécifique..."
-              className="input-dark w-full rounded-xl p-4 text-sm leading-relaxed"
+              placeholder="Intérieur ou extérieur, horaire, une musique…"
+              className="field-control"
             />
           </div>
 
           <div className="flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-6 sm:flex-row sm:items-center">
-            <p className="text-xs text-slate-400">
-              Demande gratuite et sans engagement. Données traitées en toute
-              confidentialité.
-            </p>
+            <p className="text-xs text-slate-400">Gratuit. Réponse sous 24 h.</p>
             <button
               type="submit"
               disabled={submitting}
@@ -572,7 +555,7 @@ export function BookingForm() {
                 </>
               ) : (
                 <>
-                  <span>Envoyer ma demande de devis</span>
+                  <span>Envoyer</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
@@ -641,12 +624,10 @@ export function BookingForm() {
               <Sparkles className="h-5 w-5" />
             </div>
             <h3 className="mt-4 font-display text-lg font-semibold text-white">
-              Accompagnement sur mesure
+              On vous oriente
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-400">
-              Vous hésitez entre un show de drones, un mapping architectural ou
-              une scénographie laser ? Indiquez votre lieu et votre budget :
-              nous vous soumettons 2 à 3 concepts comparés.
+              Indiquez le lieu et le budget. On vous propose deux ou trois spectacles.
             </p>
           </div>
         )}
@@ -658,17 +639,6 @@ export function BookingForm() {
           compact
         />
 
-        <div className="glass-panel rounded-2xl p-5 text-xs text-slate-300 space-y-2.5">
-          <div className="flex items-center gap-2 font-semibold text-white">
-            <ShieldCheck className="h-4 w-4 text-sky-400" />
-            <span>Engagements Noctilis</span>
-          </div>
-          <p className="text-slate-400 leading-relaxed">
-            Étude de faisabilité offerte, gestion intégrale des autorisations
-            réglementaires et option de réservation sécurisée avant paiement
-            d&apos;acompte.
-          </p>
-        </div>
       </aside>
     </div>
   );

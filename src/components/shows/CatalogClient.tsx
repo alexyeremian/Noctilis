@@ -216,40 +216,38 @@ export function CatalogClient() {
         <button
           type="button"
           onClick={() => handleCategoryChange("")}
-          className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
+          className={`rounded-full px-4 py-2.5 text-sm font-medium transition ${
             category === ""
               ? "bg-gradient-to-r from-violet-500 to-sky-500 text-white shadow-[0_6px_24px_-6px_rgba(139,92,246,0.7)]"
               : "border border-white/12 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white"
           }`}
         >
-          Tous les univers ({SHOWS.length})
+          Tout
         </button>
 
         {SHOW_CATEGORIES.map((cat) => {
-          const count = SHOWS.filter((s) => s.category === cat.slug).length;
           const active = category === cat.slug;
           return (
             <button
               key={cat.slug}
               type="button"
               onClick={() => handleCategoryChange(cat.slug)}
-              className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
+              className={`rounded-full px-4 py-2.5 text-sm font-medium transition ${
                 active
                   ? "bg-gradient-to-r from-violet-500 to-sky-500 text-white shadow-[0_6px_24px_-6px_rgba(139,92,246,0.7)]"
                   : "border border-white/12 bg-white/[0.03] text-slate-300 hover:border-violet-400/40 hover:text-white"
               }`}
             >
-              {cat.name} ({count})
+              {cat.shortLabel}
             </button>
           );
         })}
       </div>
 
       {/* Panneau filtres combinables */}
-      <div className="glass-panel rounded-2xl p-4 sm:p-5">
-        <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-12">
-          {/* Recherche */}
-          <div className="relative lg:col-span-4">
+      <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-12">
+          <div className="relative md:col-span-5">
             <label htmlFor="catalog-search" className="sr-only">
               Rechercher un spectacle
             </label>
@@ -259,44 +257,22 @@ export function CatalogClient() {
               type="search"
               value={query}
               onChange={(e) => handleQueryChange(e.target.value)}
-              placeholder="Rechercher : drones, hologramme, gala..."
-              className="input-dark h-11 w-full rounded-xl pr-4 pl-10 text-sm"
+              placeholder="Rechercher"
+              className="field-control pl-10"
             />
           </div>
 
-          {/* Budget */}
-          <div className="lg:col-span-3">
-            <label htmlFor="catalog-budget" className="sr-only">
-              Filtrer par budget
-            </label>
-            <select
-              id="catalog-budget"
-              value={budget}
-              onChange={(e) =>
-                handleBudgetChange(e.target.value as BudgetFilter)
-              }
-              className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
-            >
-              <option value="">Tous les budgets</option>
-              <option value="under-15k">Moins de 15 000 €</option>
-              <option value="15k-25k">15 000 € – 25 000 €</option>
-              <option value="over-25k">25 000 € et plus</option>
-              <option value="custom">Sur devis uniquement</option>
-            </select>
-          </div>
-
-          {/* Type d'événement */}
-          <div className="lg:col-span-3">
+          <div className="md:col-span-4">
             <label htmlFor="catalog-event" className="sr-only">
-              Filtrer par type d&apos;événement
+              Filtrer par occasion
             </label>
             <select
               id="catalog-event"
               value={eventType}
               onChange={(e) => handleEventTypeChange(e.target.value)}
-              className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+              className="field-control"
             >
-              <option value="">Tous les types d&apos;événements</option>
+              <option value="">Toute occasion</option>
               {EVENT_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -305,8 +281,7 @@ export function CatalogClient() {
             </select>
           </div>
 
-          {/* Tri */}
-          <div className="lg:col-span-2">
+          <div className="md:col-span-3">
             <label htmlFor="catalog-sort" className="sr-only">
               Trier les spectacles
             </label>
@@ -314,14 +289,46 @@ export function CatalogClient() {
               id="catalog-sort"
               value={sort}
               onChange={(e) => handleSortChange(e.target.value as SortOption)}
-              className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+              className="field-control"
             >
-              <option value="featured">Sélection Noctilis</option>
-              <option value="price-asc">Tarif croissant</option>
-              <option value="price-desc">Tarif décroissant</option>
-              <option value="lead-time">Délai le plus court</option>
+              <option value="featured">Sélection</option>
+              <option value="price-asc">Prix croissant</option>
+              <option value="price-desc">Prix décroissant</option>
+              <option value="lead-time">Délai court</option>
             </select>
           </div>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Filtrer par budget"
+          className="flex flex-wrap gap-2"
+        >
+          {(
+            [
+              { value: "", label: "Tous budgets" },
+              { value: "under-15k", label: "< 15 k€" },
+              { value: "15k-25k", label: "15–25 k€" },
+              { value: "over-25k", label: "25 k€ +" },
+              { value: "custom", label: "Sur devis" },
+            ] as const
+          ).map((chip) => {
+            const active = budget === chip.value;
+            return (
+              <button
+                key={chip.label}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => handleBudgetChange(chip.value)}
+                className={`choice-chip !min-h-11 !px-3.5 !text-sm ${
+                  active ? "is-active" : ""
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-3.5 text-xs text-slate-400">
@@ -331,9 +338,7 @@ export function CatalogClient() {
               <strong className="font-mono text-white">
                 {filteredShows.length}
               </strong>{" "}
-              {filteredShows.length > 1
-                ? "spectacles correspondent à vos critères"
-                : "spectacle correspond à vos critères"}
+              {filteredShows.length > 1 ? "spectacles" : "spectacle"}
             </span>
           </div>
 
@@ -360,12 +365,10 @@ export function CatalogClient() {
       ) : (
         <div className="glass-panel rounded-2xl px-6 py-16 text-center">
           <p className="font-display text-xl font-semibold text-white">
-            Aucun spectacle ne correspond exactement à cette combinaison.
+            Rien pour cette combinaison.
           </p>
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
-            Essayez d&apos;élargir l&apos;enveloppe budgétaire ou réinitialisez
-            les filtres. Notre équipe crée également des productions 100 % sur
-            mesure.
+            Élargissez le budget, ou repartez de zéro.
           </p>
           <button
             type="button"

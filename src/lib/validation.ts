@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 export const EVENT_TYPE_OPTIONS = [
-  { value: "entreprise", label: "Événement d'entreprise & convention" },
-  { value: "lancement-produit", label: "Lancement de produit & keynote" },
-  { value: "inauguration", label: "Inauguration & anniversaire de marque" },
-  { value: "gala-prive", label: "Soirée de gala & dîner d'exception" },
-  { value: "mariage-exception", label: "Mariage & célébration privée" },
-  { value: "festival", label: "Festival, concert & arène" },
-  { value: "collectivite", label: "Événement municipal & collectivité" },
+  { value: "mariage-exception", label: "Mariage" },
+  { value: "gala-prive", label: "Fête & gala" },
+  { value: "festival", label: "Festival" },
+  { value: "entreprise", label: "Entreprise" },
+  { value: "lancement-produit", label: "Lancement" },
+  { value: "inauguration", label: "Inauguration" },
+  { value: "collectivite", label: "Collectivité" },
 ] as const;
 
 export const BUDGET_OPTIONS = [
@@ -20,11 +20,11 @@ export const BUDGET_OPTIONS = [
 ] as const;
 
 export const ATTENDEE_OPTIONS = [
-  { value: "moins-100", label: "Moins de 100 participants" },
-  { value: "100-300", label: "100 à 300 participants" },
-  { value: "300-1000", label: "300 à 1 000 participants" },
-  { value: "1000-5000", label: "1 000 à 5 000 spectateurs" },
-  { value: "plus-5000", label: "Plus de 5 000 spectateurs" },
+  { value: "moins-100", label: "Moins de 100" },
+  { value: "100-300", label: "100 à 300" },
+  { value: "300-1000", label: "300 à 1 000" },
+  { value: "1000-5000", label: "1 000 à 5 000" },
+  { value: "plus-5000", label: "Plus de 5 000" },
 ] as const;
 
 export const bookingSchema = z.object({

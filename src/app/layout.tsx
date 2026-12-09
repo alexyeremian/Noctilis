@@ -38,7 +38,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: `${SITE_NAME} — Spectacles de drones, lasers & expériences immersives`,
+    default: `${SITE_NAME} — Spectacles lumineux à réserver ou à proposer`,
     template: `%s | ${SITE_NAME}`,
   },
   description: SITE_DESCRIPTION,
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
     locale: "fr_FR",
     url: SITE_URL,
     siteName: SITE_NAME,
-    title: `${SITE_NAME} — Faites de votre événement un spectacle inoubliable`,
+    title: `${SITE_NAME} — Le spectacle, simplement`,
     description: SITE_DESCRIPTION,
     images: [
       {
@@ -69,7 +69,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_NAME} — Scènes célestes & spectacles augmentés`,
+    title: `${SITE_NAME} — Le spectacle, simplement`,
     description: SITE_DESCRIPTION,
     images: ["/images/hero-drones.jpg"],
   },
@@ -95,7 +95,7 @@ export default function RootLayout({
           }}
         />
         <Navbar />
-        <main className="pt-20">{children}</main>
+        <main className="pt-16">{children}</main>
         <Footer />
       </body>
     </html>

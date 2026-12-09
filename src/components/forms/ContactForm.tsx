@@ -7,15 +7,15 @@ import {
   Loader2,
   Send,
 } from "lucide-react";
-import { contactSchema } from "@/lib/validation";
+import { BudgetPicker } from "@/components/forms/BudgetPicker";
+import { BUDGET_OPTIONS, contactSchema } from "@/lib/validation";
 import type { ContactRecord } from "@/lib/types";
 
 const SUBJECT_OPTIONS = [
-  "Conseil sur le choix d'un spectacle",
-  "Étude de faisabilité technique d'un lieu",
-  "Demande presse & partenariat média",
-  "Candidature studio / prestataire certifié",
-  "Autre demande",
+  "Choisir un spectacle",
+  "Faisabilité d'un lieu",
+  "Presse",
+  "Autre",
 ];
 
 export function ContactForm() {
@@ -24,6 +24,7 @@ export function ContactForm() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [subject, setSubject] = useState(SUBJECT_OPTIONS[0]);
+  const [budgetRange, setBudgetRange] = useState("");
   const [message, setMessage] = useState("");
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -36,6 +37,13 @@ export function ContactForm() {
     setServerError(null);
     setFieldErrors({});
 
+    const budgetLabel = BUDGET_OPTIONS.find(
+      (option) => option.value === budgetRange
+    )?.label;
+    const messageOut = budgetLabel
+      ? `Budget : ${budgetLabel}\n\n${message}`
+      : message;
+
     const payload = {
       fullName,
       organization,
@@ -46,8 +54,16 @@ export function ContactForm() {
     };
 
     const parsed = contactSchema.safeParse(payload);
-    if (!parsed.success) {
-      setFieldErrors(parsed.error.flatten().fieldErrors);
+    if (!parsed.success || messageOut.length > 3000) {
+      setFieldErrors(
+        parsed.success
+          ? {
+              message: [
+                "Votre message ne peut pas dépasser 3 000 caractères.",
+              ],
+            }
+          : parsed.error.flatten().fieldErrors
+      );
       setServerError("Veuillez vérifier les champs signalés.");
       return;
     }
@@ -57,7 +73,7 @@ export function ContactForm() {
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, message: messageOut }),
       });
 
       const json = await response.json();
@@ -134,12 +150,10 @@ export function ContactForm() {
       className="glass-panel rounded-3xl p-6 sm:p-9"
     >
       <h2 className="font-display text-2xl font-semibold text-white">
-        Écrire à notre équipe
+        Écrire
       </h2>
       <p className="mt-1.5 text-sm text-slate-400">
-        Une question technique, une demande de repérage ou un partenariat
-        artistique ? Nous vous répondons directement depuis notre bureau
-        parisien.
+        Une question, un lieu, une date. Réponse sous 24 h.
       </p>
 
       {serverError && (
@@ -156,9 +170,9 @@ export function ContactForm() {
         <div>
           <label
             htmlFor="contact-fullname"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
-            Nom et prénom *
+            Nom
           </label>
           <input
             id="contact-fullname"
@@ -167,7 +181,7 @@ export function ContactForm() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Ex. Claire Moreau"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
           {fieldErrors.fullName && (
             <p className="mt-1 text-xs text-rose-300">
@@ -179,9 +193,9 @@ export function ContactForm() {
         <div>
           <label
             htmlFor="contact-org"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
-            Société / Organisation
+            Société
           </label>
           <input
             id="contact-org"
@@ -189,16 +203,16 @@ export function ContactForm() {
             value={organization}
             onChange={(e) => setOrganization(e.target.value)}
             placeholder="Optionnel"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
         </div>
 
         <div>
           <label
             htmlFor="contact-email"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
-            Adresse e-mail *
+            E-mail
           </label>
           <input
             id="contact-email"
@@ -207,7 +221,7 @@ export function ContactForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="claire@domaine.fr"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
           {fieldErrors.email && (
             <p className="mt-1 text-xs text-rose-300">{fieldErrors.email[0]}</p>
@@ -217,7 +231,7 @@ export function ContactForm() {
         <div>
           <label
             htmlFor="contact-phone"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
             Téléphone
           </label>
@@ -227,22 +241,22 @@ export function ContactForm() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+33 6 00 00 00 00"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
         </div>
 
         <div className="sm:col-span-2">
           <label
             htmlFor="contact-subject"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
-            Objet de votre demande *
+            Objet
           </label>
           <select
             id="contact-subject"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           >
             {SUBJECT_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -253,11 +267,20 @@ export function ContactForm() {
         </div>
 
         <div className="sm:col-span-2">
+          <BudgetPicker
+            id="contact-budget"
+            value={budgetRange}
+            onChange={setBudgetRange}
+            legend="Budget, si vous en avez un"
+          />
+        </div>
+
+        <div className="sm:col-span-2">
           <label
             htmlFor="contact-message"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-slate-300"
+            className="field-label"
           >
-            Votre message *
+            Message
           </label>
           <textarea
             id="contact-message"
@@ -265,8 +288,8 @@ export function ContactForm() {
             required
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="Décrivez votre besoin, le contexte de votre événement ou vos questions techniques..."
-            className="input-dark w-full rounded-xl p-4 text-sm leading-relaxed"
+            placeholder="Votre question"
+            className="field-control"
           />
           {fieldErrors.message && (
             <p className="mt-1 text-xs text-rose-300">
@@ -289,7 +312,7 @@ export function ContactForm() {
             </>
           ) : (
             <>
-              <span>Envoyer le message</span>
+              <span>Envoyer</span>
               <Send className="h-4 w-4" />
             </>
           )}

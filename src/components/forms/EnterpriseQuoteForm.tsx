@@ -4,25 +4,24 @@ import React, { useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
-  Building2,
   CheckCircle2,
   Loader2,
 } from "lucide-react";
 import { SHOWS } from "@/data/shows";
+import { BudgetPicker } from "@/components/forms/BudgetPicker";
 import {
   ATTENDEE_OPTIONS,
-  BUDGET_OPTIONS,
   bookingSchema,
 } from "@/lib/validation";
 import type { BookingRecord } from "@/lib/types";
 
 const ENTERPRISE_EVENT_TYPES = [
-  { value: "entreprise", label: "Convention / séminaire d'entreprise" },
-  { value: "lancement-produit", label: "Lancement de produit & keynote" },
-  { value: "inauguration", label: "Inauguration / anniversaire de marque" },
-  { value: "festival", label: "Festival / grand rassemblement" },
-  { value: "collectivite", label: "Événement municipal / collectivité" },
-  { value: "gala-prive", label: "Dîner de gala / clientèle VIP" },
+  { value: "entreprise", label: "Entreprise" },
+  { value: "lancement-produit", label: "Lancement" },
+  { value: "inauguration", label: "Inauguration" },
+  { value: "festival", label: "Festival" },
+  { value: "collectivite", label: "Collectivité" },
+  { value: "gala-prive", label: "Gala" },
 ];
 
 function getDefaultDate(): string {
@@ -115,10 +114,10 @@ export function EnterpriseQuoteForm() {
             </span>
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
-                Brief Grands Comptes reçu
+                Demande reçue
               </p>
               <h3 className="font-display text-2xl font-semibold text-white">
-                Demande transmise au pôle Production Pro
+                Votre devis est en cours.
               </h3>
             </div>
           </div>
@@ -145,8 +144,7 @@ export function EnterpriseQuoteForm() {
           <span className="font-mono text-white">
             {createdBooking.eventDate}
           </span>{" "}
-          est prise en charge par un directeur de production dédié. Un premier
-          retour technique & budgétaire vous parviendra sous 24h ouvrées.
+          est bien enregistrée. Réponse sous 24 h.
         </p>
 
         <button
@@ -169,16 +167,11 @@ export function EnterpriseQuoteForm() {
       noValidate
       className="glass-panel rounded-3xl p-6 sm:p-9"
     >
-      <div className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
-        <Building2 className="h-4 w-4 text-violet-400" />
-        <span>Cellule Grands Comptes & Collectivités</span>
-      </div>
-      <h3 className="mt-2 font-display text-2xl font-semibold text-white">
-        Demander un devis professionnel
+      <h3 className="font-display text-2xl font-semibold text-white">
+        Devis entreprise
       </h3>
       <p className="mt-1.5 text-sm text-slate-400">
-        Réponse dédiée incluant étude de faisabilité, rétroplanning technique et
-        options de personnalisation de marque.
+        Convention, lancement, ville. Réponse sous 24 h.
       </p>
 
       {serverError && (
@@ -195,9 +188,9 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-company"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Société / Collectivité / Agence *
+            Société
           </label>
           <input
             id="ent-company"
@@ -206,16 +199,16 @@ export function EnterpriseQuoteForm() {
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
             placeholder="Ex. Groupe Horizon ou Métropole de Nice"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
         </div>
 
         <div>
           <label
             htmlFor="ent-fullname"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Nom et prénom *
+            Nom
           </label>
           <input
             id="ent-fullname"
@@ -224,7 +217,7 @@ export function EnterpriseQuoteForm() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Ex. Marc Delacroix"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
           {fieldErrors.fullName && (
             <p className="mt-1 text-xs text-rose-300">
@@ -236,9 +229,9 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-email"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            E-mail professionnel *
+            E-mail
           </label>
           <input
             id="ent-email"
@@ -247,7 +240,7 @@ export function EnterpriseQuoteForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="m.delacroix@organisation.fr"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
           {fieldErrors.email && (
             <p className="mt-1 text-xs text-rose-300">{fieldErrors.email[0]}</p>
@@ -257,9 +250,9 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-phone"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Ligne directe *
+            Téléphone
           </label>
           <input
             id="ent-phone"
@@ -268,7 +261,7 @@ export function EnterpriseQuoteForm() {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+33 1 42 68 00 00"
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            className="field-control"
           />
           {fieldErrors.phone && (
             <p className="mt-1 text-xs text-rose-300">{fieldErrors.phone[0]}</p>
@@ -278,15 +271,15 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-type"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Nature de l&apos;événement *
+            Occasion
           </label>
           <select
             id="ent-type"
             value={eventType}
             onChange={(e) => setEventType(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+            className="field-control"
           >
             {ENTERPRISE_EVENT_TYPES.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -299,9 +292,9 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-date"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Date pressentie *
+            Date
           </label>
           <input
             id="ent-date"
@@ -309,16 +302,16 @@ export function EnterpriseQuoteForm() {
             required
             value={eventDate}
             onChange={(e) => setEventDate(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+            className="field-control"
           />
         </div>
 
         <div>
           <label
             htmlFor="ent-location"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Ville / Site d&apos;accueil *
+            Lieu *
           </label>
           <input
             id="ent-location"
@@ -326,8 +319,8 @@ export function EnterpriseQuoteForm() {
             required
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Ex. Paris La Défense, Palais des Festivals..."
-            className="input-dark h-11 w-full rounded-xl px-4 text-sm"
+            placeholder="Ville ou lieu"
+            className="field-control"
           />
           {fieldErrors.location && (
             <p className="mt-1 text-xs text-rose-300">
@@ -339,15 +332,15 @@ export function EnterpriseQuoteForm() {
         <div>
           <label
             htmlFor="ent-attendees"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Audience attendue *
+            Public *
           </label>
           <select
             id="ent-attendees"
             value={attendees}
             onChange={(e) => setAttendees(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+            className="field-control"
           >
             {ATTENDEE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -357,41 +350,30 @@ export function EnterpriseQuoteForm() {
           </select>
         </div>
 
-        <div>
-          <label
-            htmlFor="ent-budget"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
-          >
-            Enveloppe budgétaire *
-          </label>
-          <select
+        <div className="sm:col-span-2">
+          <BudgetPicker
             id="ent-budget"
             value={budgetRange}
-            onChange={(e) => setBudgetRange(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
-          >
-            {BUDGET_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            onChange={setBudgetRange}
+            error={fieldErrors.budgetRange?.[0]}
+            legend="Budget"
+          />
         </div>
 
-        <div>
+        <div className="sm:col-span-2">
           <label
             htmlFor="ent-show"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Format envisagé
+            Spectacle
           </label>
           <select
             id="ent-show"
             value={showSlug}
             onChange={(e) => setShowSlug(e.target.value)}
-            className="input-dark h-11 w-full rounded-xl px-3.5 text-sm"
+            className="field-control"
           >
-            <option value="">Dispositif multi-spectacles sur mesure</option>
+            <option value="">Pas encore choisi</option>
             {SHOWS.map((show) => (
               <option key={show.slug} value={show.slug}>
                 {show.title} ({show.categoryLabel})
@@ -403,25 +385,23 @@ export function EnterpriseQuoteForm() {
         <div className="sm:col-span-2">
           <label
             htmlFor="ent-details"
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-300"
+            className="field-label"
           >
-            Cahier des charges & enjeux de communication
+            Précisions
           </label>
           <textarea
             id="ent-details"
             rows={4}
             value={details}
             onChange={(e) => setDetails(e.target.value)}
-            placeholder="Objectifs de marque, contraintes d'exploitation, appel d'offres, captation média ou synchronisation avec vos temps forts..."
-            className="input-dark w-full rounded-xl p-4 text-sm"
+            placeholder="Marque, contraintes du lieu, horaire…"
+            className="field-control"
           />
         </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
-        <p className="text-xs text-slate-400">
-          Signature NDA disponible sur simple demande dès le premier échange.
-        </p>
+        <p className="text-xs text-slate-400">Gratuit. Facturation professionnelle.</p>
         <button
           type="submit"
           disabled={submitting}
@@ -434,7 +414,7 @@ export function EnterpriseQuoteForm() {
             </>
           ) : (
             <>
-              <span>Recevoir une proposition pro</span>
+              <span>Envoyer</span>
               <ArrowRight className="h-4 w-4" />
             </>
           )}
