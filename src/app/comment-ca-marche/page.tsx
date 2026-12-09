@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { FaqAccordion, type FaqItem } from "@/components/faq/FaqAccordion";
+import { getSession } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Comment ça marche",
@@ -61,7 +62,9 @@ const FAQ_ITEMS: FaqItem[] = [
   },
 ];
 
-export default function CommentCaMarchePage() {
+export default async function CommentCaMarchePage() {
+  const viewer = await getSession();
+  const provider = viewer?.role === "provider";
   return (
     <div className="ambient-mesh pb-20">
       <section className="mx-auto max-w-3xl px-5 pt-10 sm:px-8 sm:pt-14">
@@ -91,10 +94,10 @@ export default function CommentCaMarchePage() {
           <FaqAccordion items={FAQ_ITEMS} />
         </div>
         <Link
-          href="/reserver"
+          href={provider ? "/proposer" : "/reserver"}
           className="btn-primary mt-8 inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"
         >
-          Réserver
+          {provider ? "Proposer" : "Réserver"}
           <ArrowUpRight className="h-4 w-4" />
         </Link>
       </section>

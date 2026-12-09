@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import {
   JetBrains_Mono,
   Plus_Jakarta_Sans,
@@ -7,6 +9,7 @@ import {
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { getSession } from "@/lib/auth/session";
 import {
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -75,12 +78,21 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export const dynamic = "force-dynamic";
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   const orgJsonLd = buildOrganizationJsonLd();
+  const viewer = await getSession();
+  const pathname = (await headers()).get("x-noctilis-path") ?? "";
+  const exempt =
+    pathname.startsWith("/bienvenue") || pathname.startsWith("/connexion");
+  if (viewer && !viewer.onboarded && pathname !== "" && !exempt) {
+    redirect("/bienvenue");
+  }
 
   return (
     <html
@@ -94,7 +106,7 @@ export default function RootLayout({
             __html: JSON.stringify(orgJsonLd).replace(/</g, "\\u003c"),
           }}
         />
-        <Navbar />
+        <Navbar viewer={viewer ? { email: viewer.email, role: viewer.role } : null} />
         <main className="pt-16">{children}</main>
         <Footer />
       </body>

@@ -7,6 +7,9 @@ create extension if not exists "pgcrypto";
 -- ----------------------------------------------------------------------------
 -- 1. PROFILES (liés à Supabase Auth)
 -- ----------------------------------------------------------------------------
+-- Profil métier. Sur Supabase, id suit auth.users.
+-- Le runtime NOCTILIS (DATABASE_URL / PGlite) crée la même forme de profil
+-- dans migrations/002_accounts.sql, avec users + sessions (pas d'auth.users).
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null unique,
@@ -14,7 +17,22 @@ create table if not exists public.profiles (
   phone text,
   company_name text,
   siret text,
-  role text not null default 'client' check (role in ('client', 'enterprise', 'provider', 'admin')),
+  role text not null default 'client' constraint profiles_role_check check (
+    role in ('client', 'enterprise', 'provider', 'admin', 'consumer')
+  ),
+  audience_kind text constraint profiles_audience_kind_check check (
+    audience_kind is null or audience_kind in ('particulier', 'entreprise')
+  ),
+  usage_frequency text constraint profiles_usage_frequency_check check (
+    usage_frequency is null or usage_frequency in ('une_fois', 'quelques_fois', 'regulierement')
+  ),
+  org_size text constraint profiles_org_size_check check (
+    org_size is null or org_size in ('independant', 'moyenne', 'grande')
+  ),
+  discipline text constraint profiles_discipline_check check (
+    discipline is null or discipline in ('drones', 'lasers', 'mapping', 'immersif', 'robotique', 'pyrotechnie')
+  ),
+  onboarded_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -229,14 +247,19 @@ create policy "Disponibilités lisibles par tous"
   on public.provider_availability for select
   using (true);
 
--- Profil utilisateur personnel
+-- Profil : un utilisateur ne lit, ne crée et ne modifie que le sien.
 create policy "Utilisateur lit son propre profil"
   on public.profiles for select
   using (auth.uid() = id);
 
+create policy "Utilisateur crée son propre profil"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
 create policy "Utilisateur met à jour son propre profil"
   on public.profiles for update
-  using (auth.uid() = id);
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
 
 -- Réservations : création ouverte (visiteurs & clients), lecture restreinte au propriétaire ou admin
 create policy "Création de demande de réservation publique"
@@ -280,3 +303,66 @@ create policy "Admin lit les messages contact"
       where p.id = auth.uid() and p.role = 'admin'
     )
   );
+
+-- ----------------------------------------------------------------------------
+-- Idempotent : bases déjà créées avant le questionnaire de rôle
+-- ----------------------------------------------------------------------------
+alter table public.profiles add column if not exists audience_kind text;
+alter table public.profiles add column if not exists usage_frequency text;
+alter table public.profiles add column if not exists org_size text;
+alter table public.profiles add column if not exists discipline text;
+alter table public.profiles add column if not exists onboarded_at timestamptz;
+
+do $$
+declare
+  constraint_row record;
+begin
+  for constraint_row in
+    select con.conname
+    from pg_constraint con
+    join pg_class rel on rel.oid = con.conrelid
+    join pg_namespace nsp on nsp.oid = rel.relnamespace
+    where nsp.nspname = 'public'
+      and rel.relname = 'profiles'
+      and con.contype = 'c'
+      and pg_get_constraintdef(con.oid) ilike '%role%'
+  loop
+    execute format('alter table public.profiles drop constraint %I', constraint_row.conname);
+  end loop;
+end $$;
+
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles
+  add constraint profiles_role_check
+  check (role in ('client', 'enterprise', 'provider', 'admin', 'consumer'));
+
+alter table public.profiles drop constraint if exists profiles_audience_kind_check;
+alter table public.profiles
+  add constraint profiles_audience_kind_check
+  check (audience_kind is null or audience_kind in ('particulier', 'entreprise'));
+
+alter table public.profiles drop constraint if exists profiles_usage_frequency_check;
+alter table public.profiles
+  add constraint profiles_usage_frequency_check
+  check (usage_frequency is null or usage_frequency in ('une_fois', 'quelques_fois', 'regulierement'));
+
+alter table public.profiles drop constraint if exists profiles_org_size_check;
+alter table public.profiles
+  add constraint profiles_org_size_check
+  check (org_size is null or org_size in ('independant', 'moyenne', 'grande'));
+
+alter table public.profiles drop constraint if exists profiles_discipline_check;
+alter table public.profiles
+  add constraint profiles_discipline_check
+  check (discipline is null or discipline in ('drones', 'lasers', 'mapping', 'immersif', 'robotique', 'pyrotechnie'));
+
+drop policy if exists "Utilisateur crée son propre profil" on public.profiles;
+create policy "Utilisateur crée son propre profil"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+drop policy if exists "Utilisateur met à jour son propre profil" on public.profiles;
+create policy "Utilisateur met à jour son propre profil"
+  on public.profiles for update
+  using (auth.uid() = id)
+  with check (auth.uid() = id);

@@ -1,6 +1,7 @@
-import React from "react";
 import Link from "next/link";
 import { NoctilisLogo } from "@/components/brand/NoctilisLogo";
+import { canSeeProposer } from "@/lib/auth/doors";
+import { getSession } from "@/lib/auth/session";
 
 const LINKS = [
   { href: "/spectacles", label: "Spectacles" },
@@ -11,7 +12,14 @@ const LINKS = [
   { href: "/comment-ca-marche", label: "Comment ça marche" },
 ];
 
-export function Footer() {
+export async function Footer() {
+  const viewer = await getSession();
+  const role = viewer?.role ?? null;
+  const links = LINKS.filter((link) => {
+    if (link.href === "/proposer") return canSeeProposer(role);
+    return true;
+  });
+
   return (
     <footer className="border-t border-white/10 bg-[#040509] text-slate-400">
       <div className="mx-auto flex max-w-7xl flex-col gap-8 px-5 py-10 sm:px-8">
@@ -21,14 +29,19 @@ export function Footer() {
               <NoctilisLogo />
             </Link>
             <p className="max-w-sm text-sm text-slate-400">
-              Spectacles lumineux, à réserver ou à proposer.
+              {role === "provider"
+                ? "Votre spectacle, présenté à ceux qui le cherchent."
+                : role === "consumer"
+                  ? "Spectacles lumineux, à réserver."
+                  : "Spectacles lumineux, à réserver ou à proposer."}
             </p>
           </div>
           <nav aria-label="Pied de page" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            {LINKS.map((link) => (
+            {links.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
+                data-testid={link.href === "/proposer" ? "footer-proposer" : undefined}
                 className="text-slate-300 transition hover:text-white"
               >
                 {link.label}

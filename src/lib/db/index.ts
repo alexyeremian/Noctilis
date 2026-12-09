@@ -5,43 +5,124 @@ import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import type { BookingRecord, ContactRecord } from "@/lib/types";
 
-let pool: pg.Pool | undefined;
-let localDbPromise: Promise<PGlite> | undefined;
+type SqlRows = Record<string, unknown>;
+export type SqlQuery = <T = SqlRows>(
+  text: string,
+  params?: unknown[]
+) => Promise<T[]>;
 
-async function startLocalPglite(): Promise<PGlite> {
-  const db = new PGlite();
-  const migrationsDir = path.join(process.cwd(), "migrations");
-  const files = (await readdir(migrationsDir).catch(() => []))
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
+const globalDb = globalThis as unknown as {
+  noctilisPool?: pg.Pool;
+  noctilisLocal?: Promise<PGlite>;
+};
 
-  for (const file of files) {
-    const migrationSql = await readFile(path.join(migrationsDir, file), "utf8");
-    await db.exec(migrationSql);
-  }
-  return db;
+function databaseUrl(): string {
+  return process.env.DATABASE_URL?.trim() ?? "";
 }
 
-export async function sql<T = Record<string, unknown>>(
+async function startLocalPglite(): Promise<PGlite> {
+  const db = new PGlite(
+    process.env.NODE_ENV === "production" ? undefined : ".pglite"
+  );
+  try {
+    await db.exec(
+      "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())"
+    );
+    const done = new Set(
+      (
+        await db.query<{ name: string }>("select name from schema_migrations")
+      ).rows.map((row) => row.name)
+    );
+    const migrationsDir = path.join(process.cwd(), "migrations");
+    const files = (await readdir(migrationsDir).catch(() => []))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+    for (const file of files.filter((name) => !done.has(name))) {
+      const migrationSql = await readFile(path.join(migrationsDir, file), "utf8");
+      await db.transaction(async (tx) => {
+        await tx.exec(migrationSql);
+        await tx.query("insert into schema_migrations (name) values ($1)", [file]);
+      });
+    }
+    return db;
+  } catch (error) {
+    await db.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+function getPool(): pg.Pool {
+  const url = databaseUrl();
+  globalDb.noctilisPool ??= new pg.Pool({ connectionString: url, max: 5 });
+  return globalDb.noctilisPool;
+}
+
+async function getLocal(): Promise<PGlite> {
+  globalDb.noctilisLocal ??= startLocalPglite().catch((error: unknown) => {
+    globalDb.noctilisLocal = undefined;
+    throw error;
+  });
+  return globalDb.noctilisLocal;
+}
+
+export async function sql<T = SqlRows>(
   text: string,
   params: unknown[] = []
 ): Promise<T[]> {
-  const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
-
-  if (databaseUrl !== "") {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    const result = await pool.query(text, params);
+  if (databaseUrl() !== "") {
+    const result = await getPool().query(text, params);
     return result.rows as T[];
   }
-
-  localDbPromise ??= startLocalPglite().catch((error: unknown) => {
-    localDbPromise = undefined;
-    throw error;
-  });
-
-  const localDb = await localDbPromise;
+  const localDb = await getLocal();
   const result = await localDb.query<T>(text, params);
   return result.rows;
+}
+
+export async function withTransaction<T>(
+  fn: (query: SqlQuery) => Promise<T>
+): Promise<T> {
+  if (databaseUrl() !== "") {
+    const client = await getPool().connect();
+    try {
+      await client.query("BEGIN");
+      const query: SqlQuery = async <T = SqlRows>(text: string, params: unknown[] = []) => {
+        const result = await client.query(text, params);
+        return result.rows as T[];
+      };
+      const value = await fn(query);
+      await client.query("COMMIT");
+      return value;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  const localDb = await getLocal();
+  return localDb.transaction(async (tx) => {
+    const query: SqlQuery = async <T = SqlRows>(text: string, params: unknown[] = []) => {
+      const result = await tx.query<T>(text, params);
+      return result.rows;
+    };
+    return fn(query);
+  });
+}
+
+/** Exécute des requêtes profil sous l'identifiant RLS `app.user_id`. */
+export async function asUser<T>(
+  userId: string,
+  fn: (query: SqlQuery) => Promise<T>
+): Promise<T> {
+  try {
+    return await withTransaction(async (query) => {
+      await query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+      return fn(query);
+    });
+  } finally {
+    await sql(`SELECT set_config('app.user_id', '', false)`).catch(() => undefined);
+  }
 }
 
 function generateReference(prefix: "NOC" | "MSG"): string {

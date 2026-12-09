@@ -10,6 +10,7 @@ interface AvailabilityPreviewProps {
   selectedDate?: string;
   onSelectDate?: (isoDate: string) => void;
   compact?: boolean;
+  allowBooking?: boolean;
 }
 
 interface AvailabilityResponse {
@@ -24,6 +25,7 @@ export function AvailabilityPreview({
   selectedDate,
   onSelectDate,
   compact = false,
+  allowBooking = true,
 }: AvailabilityPreviewProps) {
   const [data, setData] = useState<AvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,6 +159,18 @@ export function AvailabilityPreview({
             }
 
             if (isBooked) {
+              return (
+                <div
+                  key={slot.date}
+                  title={slot.note}
+                  className={`rounded-xl border p-2.5 text-left ${badge.style}`}
+                >
+                  {content}
+                </div>
+              );
+            }
+
+            if (!allowBooking) {
               return (
                 <div
                   key={slot.date}

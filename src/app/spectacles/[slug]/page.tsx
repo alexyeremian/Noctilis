@@ -16,6 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { SHOWS, getRelatedShows, getShowBySlug } from "@/data/shows";
+import { getSession } from "@/lib/auth/session";
 import { ShowGallery } from "@/components/shows/ShowGallery";
 import { ShowCard } from "@/components/shows/ShowCard";
 import { AvailabilityPreview } from "@/components/shows/AvailabilityPreview";
@@ -72,6 +73,8 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
     notFound();
   }
 
+  const viewer = await getSession();
+  const role = viewer?.role ?? null;
   const relatedShows = getRelatedShows(show, 3);
   const paymentSchedule = paymentGateway.buildSchedule(show.priceFromEur);
   const showJsonLd = buildShowJsonLd(show);
@@ -204,7 +207,10 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
 
             {/* Disponibilités indicatives */}
             <section>
-              <AvailabilityPreview showSlug={show.slug} />
+              <AvailabilityPreview
+                showSlug={show.slug}
+                allowBooking={role !== "provider"}
+              />
             </section>
           </div>
 
@@ -308,19 +314,38 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
 
               {/* CTA principal */}
               <div className="mt-7 space-y-3">
-                <Link
-                  href={`/reserver?spectacle=${show.slug}`}
-                  className="btn-primary flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold"
-                >
-                  <span>Réserver</span>
-                  <ArrowUpRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/contact"
-                  className="btn-secondary flex w-full items-center justify-center rounded-full px-6 py-3 text-xs font-semibold text-slate-200"
-                >
-                  Une question
-                </Link>
+                {role === "provider" ? (
+                  <Link
+                    href="/proposer"
+                    className="btn-primary flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold"
+                  >
+                    <span>Proposer</span>
+                    <ArrowUpRight className="h-4 w-4" />
+                  </Link>
+                ) : (
+                  <Link
+                    href={`/reserver?spectacle=${show.slug}`}
+                    className="btn-primary flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold"
+                  >
+                    <span>Réserver</span>
+                    <ArrowUpRight className="h-4 w-4" />
+                  </Link>
+                )}
+                {role === null ? (
+                  <Link
+                    href="/proposer"
+                    className="btn-secondary flex w-full items-center justify-center rounded-full px-6 py-3 text-xs font-semibold text-slate-200"
+                  >
+                    Proposer un spectacle
+                  </Link>
+                ) : (
+                  <Link
+                    href="/contact"
+                    className="btn-secondary flex w-full items-center justify-center rounded-full px-6 py-3 text-xs font-semibold text-slate-200"
+                  >
+                    Une question
+                  </Link>
+                )}
               </div>
             </div>
 

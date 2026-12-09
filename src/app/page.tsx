@@ -5,6 +5,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SHOW_CATEGORIES } from "@/data/categories";
 import { getFeaturedShows } from "@/data/shows";
 import { ShowCard } from "@/components/shows/ShowCard";
+import { getSession } from "@/lib/auth/session";
 
 const OCCASIONS = [
   { href: "/spectacles?evenement=mariage-exception", label: "Mariage" },
@@ -13,7 +14,11 @@ const OCCASIONS = [
   { href: "/entreprises", label: "Entreprise" },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const viewer = await getSession();
+  const role = viewer?.role ?? null;
+  const showReserve = role !== "provider";
+  const showPropose = role !== "consumer";
   const featuredShows = getFeaturedShows().slice(0, 3);
 
   return (
@@ -35,64 +40,80 @@ export default function HomePage() {
               Le spectacle, simplement.
             </h1>
             <p className="mt-4 max-w-md text-base text-slate-200 sm:text-lg">
-              Drones, lasers, mapping, immersif. Vous réservez, ou vous proposez.
+              {role === "provider"
+                ? "Drones, lasers, mapping, immersif. Présentez le vôtre."
+                : role === "consumer"
+                  ? "Drones, lasers, mapping, immersif. Choisissez le vôtre."
+                  : "Drones, lasers, mapping, immersif. Vous réservez, ou vous proposez."}
             </p>
           </div>
         </div>
 
         <div className="flex flex-col border-white/10 lg:col-span-5 lg:border-l">
-          <div className="flex flex-1 flex-col justify-between gap-8 px-5 py-8 sm:px-8 lg:px-10 lg:py-12">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">
-                Réserver
-              </p>
-              <h2 className="mt-2 font-display text-3xl font-semibold text-white">
-                Je cherche un spectacle
-              </h2>
-              <p className="mt-2 text-sm text-slate-400">
-                Particulier ou entreprise.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                {OCCASIONS.map((item) => (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    className="rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-2 text-sm text-slate-100 transition hover:border-violet-400/50"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
+          {showReserve ? (
+            <div
+              data-testid="door-reserver"
+              className="flex flex-1 flex-col justify-between gap-8 px-5 py-8 sm:px-8 lg:px-10 lg:py-12"
+            >
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">
+                  Réserver
+                </p>
+                <h2 className="mt-2 font-display text-3xl font-semibold text-white">
+                  Je cherche un spectacle
+                </h2>
+                <p className="mt-2 text-sm text-slate-400">
+                  Particulier ou entreprise.
+                </p>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {OCCASIONS.map((item) => (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      className="rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-2 text-sm text-slate-100 transition hover:border-violet-400/50"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
               </div>
+              <Link
+                href="/spectacles"
+                className="btn-primary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
+              >
+                Voir les spectacles
+                <ArrowUpRight className="h-4 w-4" />
+              </Link>
             </div>
-            <Link
-              href="/spectacles"
-              className="btn-primary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
-            >
-              Voir les spectacles
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </div>
+          ) : null}
 
-          <div className="flex flex-1 flex-col justify-between gap-8 border-t border-white/10 bg-white/[0.02] px-5 py-8 sm:px-8 lg:px-10 lg:py-12">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
-                Proposer
-              </p>
-              <h2 className="mt-2 font-display text-3xl font-semibold text-white">
-                Je propose un spectacle
-              </h2>
-              <p className="mt-2 max-w-sm text-sm text-slate-400">
-                Drones, lasers, mapping, robotique, pyrotechnie.
-              </p>
-            </div>
-            <Link
-              href="/proposer"
-              className="btn-secondary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
+          {showPropose ? (
+            <div
+              data-testid="door-proposer"
+              className={`flex flex-1 flex-col justify-between gap-8 bg-white/[0.02] px-5 py-8 sm:px-8 lg:px-10 lg:py-12 ${
+                showReserve ? "border-t border-white/10" : ""
+              }`}
             >
-              Proposer
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
+                  Proposer
+                </p>
+                <h2 className="mt-2 font-display text-3xl font-semibold text-white">
+                  Je propose un spectacle
+                </h2>
+                <p className="mt-2 max-w-sm text-sm text-slate-400">
+                  Drones, lasers, mapping, robotique, pyrotechnie.
+                </p>
+              </div>
+              <Link
+                href="/proposer"
+                className="btn-secondary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
+              >
+                Proposer
+                <ArrowUpRight className="h-4 w-4" />
+              </Link>
+            </div>
+          ) : null}
         </div>
       </section>
 
