@@ -1,3 +1,5 @@
+// Les migrations partent avec le serveur (src/lib/db), pas pendant `next build`.
+// Ce script reste utilisable à la main : node scripts/migrate.mjs
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";

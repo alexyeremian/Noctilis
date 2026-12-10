@@ -13,6 +13,7 @@ export type SqlQuery = <T = SqlRows>(
 
 const globalDb = globalThis as unknown as {
   noctilisPool?: pg.Pool;
+  noctilisMigrated?: Promise<void>;
   noctilisLocal?: Promise<PGlite>;
 };
 
@@ -57,6 +58,60 @@ function getPool(): pg.Pool {
   return globalDb.noctilisPool;
 }
 
+/** Applique les fichiers SQL une fois le serveur lancé.
+ *  Le build ne se connecte pas : Vercel faisait échouer `npm run build`
+ *  en enchaînant les migrations alors que la base n'est prête qu'au runtime.
+ */
+function migratePostgres(pool: pg.Pool): Promise<void> {
+  if (globalDb.noctilisMigrated) return globalDb.noctilisMigrated;
+  const pending = (async () => {
+    const client = await pool.connect();
+    try {
+      await client.query("select pg_advisory_lock(7272741)");
+      await client.query(
+        "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())"
+      );
+      const done = new Set(
+        (
+          await client.query<{ name: string }>("select name from schema_migrations")
+        ).rows.map((row) => row.name)
+      );
+      const migrationsDir = path.join(process.cwd(), "migrations");
+      const files = (await readdir(migrationsDir).catch(() => []))
+        .filter((file) => file.endsWith(".sql"))
+        .sort();
+      for (const file of files) {
+        if (done.has(file)) continue;
+        const migrationSql = await readFile(path.join(migrationsDir, file), "utf8");
+        await client.query("begin");
+        try {
+          await client.query(migrationSql);
+          await client.query("insert into schema_migrations (name) values ($1)", [file]);
+          await client.query("commit");
+        } catch (error) {
+          await client.query("rollback");
+          throw error;
+        }
+      }
+    } finally {
+      await client.query("select pg_advisory_unlock(7272741)").catch(() => undefined);
+      client.release();
+    }
+  })().catch((error: unknown) => {
+    globalDb.noctilisMigrated = undefined;
+    console.error("migrate_failed");
+    throw error;
+  });
+  globalDb.noctilisMigrated = pending;
+  return pending;
+}
+
+async function postgres(): Promise<pg.Pool> {
+  const pool = getPool();
+  await migratePostgres(pool);
+  return pool;
+}
+
 async function getLocal(): Promise<PGlite> {
   globalDb.noctilisLocal ??= startLocalPglite().catch((error: unknown) => {
     globalDb.noctilisLocal = undefined;
@@ -70,7 +125,8 @@ export async function sql<T = SqlRows>(
   params: unknown[] = []
 ): Promise<T[]> {
   if (databaseUrl() !== "") {
-    const result = await getPool().query(text, params);
+    const pool = await postgres();
+    const result = await pool.query(text, params);
     return result.rows as T[];
   }
   const localDb = await getLocal();
@@ -82,7 +138,8 @@ export async function withTransaction<T>(
   fn: (query: SqlQuery) => Promise<T>
 ): Promise<T> {
   if (databaseUrl() !== "") {
-    const client = await getPool().connect();
+    const pool = await postgres();
+    const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const query: SqlQuery = async <T = SqlRows>(text: string, params: unknown[] = []) => {
