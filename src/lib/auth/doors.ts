@@ -1,5 +1,14 @@
 import type { AccountRole, Viewer } from "@/lib/auth/types";
 
+const PUBLIC_PATHS = ["/connexion", "/mentions"];
+
+/** Pages ouvertes sans session : l'entrée, et les mentions exigées par la loi. */
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATHS.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
+  );
+}
+
 const EXACT_PATHS = new Set([
   "/",
   "/reserver",

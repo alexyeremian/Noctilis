@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import type { AccountRole } from "@/lib/auth/types";
 
 const ERRORS: Record<string, string> = {
@@ -248,6 +249,11 @@ export function AuthScreen({
                   : "Apple s'active dès que les clés sont ajoutées. L'e-mail fonctionne déjà."}
             </p>
           )}
+          <p className="mt-6 text-center text-xs text-slate-500">
+            <Link href="/mentions" className="hover:text-slate-300">
+              Mentions
+            </Link>
+          </p>
         </form>
       </div>
     </section>

@@ -9,6 +9,7 @@ import {
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { isPublicPath } from "@/lib/auth/doors";
 import { getSession } from "@/lib/auth/session";
 import {
   SITE_DESCRIPTION,
@@ -88,9 +89,12 @@ export default async function RootLayout({
   const orgJsonLd = buildOrganizationJsonLd();
   const viewer = await getSession();
   const pathname = (await headers()).get("x-noctilis-path") ?? "";
-  const exempt =
-    pathname.startsWith("/bienvenue") || pathname.startsWith("/connexion");
-  if (viewer && !viewer.onboarded && pathname !== "" && !exempt) {
+  if (pathname !== "" && !viewer && !isPublicPath(pathname)) {
+    redirect("/connexion");
+  }
+  const onboardingExempt =
+    pathname.startsWith("/bienvenue") || isPublicPath(pathname);
+  if (viewer && !viewer.onboarded && pathname !== "" && !onboardingExempt) {
     redirect("/bienvenue");
   }
 

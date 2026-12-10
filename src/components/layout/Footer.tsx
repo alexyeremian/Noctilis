@@ -15,17 +15,19 @@ const LINKS = [
 export async function Footer() {
   const viewer = await getSession();
   const role = viewer?.role ?? null;
-  const links = LINKS.filter((link) => {
-    if (link.href === "/proposer") return canSeeProposer(role);
-    return true;
-  });
+  const links = viewer
+    ? LINKS.filter((link) => {
+        if (link.href === "/proposer") return canSeeProposer(role);
+        return true;
+      })
+    : [{ href: "/mentions", label: "Mentions" }];
 
   return (
     <footer className="border-t border-white/10 bg-[#040509] text-slate-400">
       <div className="mx-auto flex max-w-7xl flex-col gap-8 px-5 py-10 sm:px-8">
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
           <div className="space-y-3">
-            <Link href="/" className="inline-block">
+            <Link href={viewer ? "/" : "/connexion"} className="inline-block">
               <NoctilisLogo />
             </Link>
             <p className="max-w-sm text-sm text-slate-400">
@@ -33,7 +35,7 @@ export async function Footer() {
                 ? "Votre spectacle, présenté à ceux qui le cherchent."
                 : role === "consumer"
                   ? "Spectacles lumineux, à réserver."
-                  : "Spectacles lumineux, à réserver ou à proposer."}
+                  : "L'entrée se fait avec un compte."}
             </p>
           </div>
           <nav aria-label="Pied de page" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
