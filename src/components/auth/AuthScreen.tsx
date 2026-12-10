@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import type { AccountRole } from "@/lib/auth/types";
 
@@ -17,10 +17,12 @@ export function AuthScreen({
   initialRole,
   ensuite,
   errorCode,
+  providers,
 }: {
   initialRole: AccountRole | null;
   ensuite: string | null;
   errorCode: string | null;
+  providers: { google: boolean; apple: boolean };
 }) {
   const [role, setRole] = useState<AccountRole | null>(initialRole);
   const [mode, setMode] = useState<Mode>(initialRole ? "signup" : "signup");
@@ -30,27 +32,9 @@ export function AuthScreen({
     errorCode ? (ERRORS[errorCode] ?? null) : null
   );
   const [pending, setPending] = useState(false);
-  const [oauth, setOauth] = useState<{ google: boolean; apple: boolean } | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/auth/providers")
-      .then((response) => response.json())
-      .then((data: { google?: boolean; apple?: boolean }) => {
-        if (!cancelled) {
-          setOauth({ google: data.google === true, apple: data.apple === true });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setOauth({ google: false, apple: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const googleReady = oauth?.google === true;
-  const appleReady = oauth?.apple === true;
+  const googleReady = providers.google;
+  const appleReady = providers.apple;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -261,7 +245,7 @@ export function AuthScreen({
                 ? "Google et Apple s'activent dès que les clés sont ajoutées. L'e-mail fonctionne déjà."
                 : !googleReady
                   ? "Google s'active dès que les clés sont ajoutées. L'e-mail fonctionne déjà."
-                  : "Apple s'active dès que les clés sont ajoutées. L'e-mail fonctionne déjà."}
+                  : "Apple reste inactif tant que ses clés ne sont pas ajoutées. Google, lui, est prêt."}
             </p>
           )}
           <p className="mt-6 text-center text-xs text-slate-500">

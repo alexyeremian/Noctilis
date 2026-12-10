@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthScreen } from "@/components/auth/AuthScreen";
 import { landingFor, sanitizeNext } from "@/lib/auth/doors";
+import { oauthAvailability } from "@/lib/auth/oauth";
 import { getSession } from "@/lib/auth/session";
 import { isAccountRole } from "@/lib/auth/types";
 
@@ -28,6 +29,7 @@ export default async function ConnexionPage({
       initialRole={isAccountRole(params.role) ? params.role : null}
       ensuite={ensuite}
       errorCode={params.erreur ?? null}
+      providers={oauthAvailability()}
     />
   );
 }
