@@ -91,12 +91,18 @@ export function authorizeUrl(input: {
   return `https://appleid.apple.com/auth/authorize?${params.toString()}`;
 }
 
+export type OAuthIdentity = {
+  sub: string;
+  email: string | null;
+  emailVerified: boolean;
+};
+
 export async function exchangeOAuthCode(input: {
   provider: OAuthProviderName;
   request: Request;
   code: string;
   codeVerifier: string | null;
-}): Promise<{ sub: string; email: string | null }> {
+}): Promise<OAuthIdentity> {
   if (input.provider === "google") {
     return exchangeGoogle(input.request, input.code, input.codeVerifier);
   }
@@ -107,7 +113,7 @@ async function exchangeGoogle(
   request: Request,
   code: string,
   codeVerifier: string | null
-): Promise<{ sub: string; email: string | null }> {
+): Promise<OAuthIdentity> {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? "";
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "";
   if (!clientId || !clientSecret || !codeVerifier) throw new Error("oauth_failed");
@@ -143,13 +149,13 @@ async function exchangeGoogle(
   if (!user.sub || !user.email || user.email_verified !== true) {
     throw new Error("oauth_failed");
   }
-  return { sub: user.sub, email: user.email.toLowerCase() };
+  return { sub: user.sub, email: user.email.toLowerCase(), emailVerified: true };
 }
 
 async function exchangeApple(
   request: Request,
   code: string
-): Promise<{ sub: string; email: string | null }> {
+): Promise<OAuthIdentity> {
   const clientId = process.env.APPLE_CLIENT_ID?.trim() ?? "";
   const clientSecret = process.env.APPLE_CLIENT_SECRET?.trim() ?? "";
   if (!clientId || !clientSecret) throw new Error("oauth_failed");
@@ -176,7 +182,7 @@ async function exchangeApple(
 async function verifyAppleIdToken(
   idToken: string,
   clientId: string
-): Promise<{ sub: string; email: string | null }> {
+): Promise<OAuthIdentity> {
   const parts = idToken.split(".");
   if (parts.length !== 3) throw new Error("oauth_failed");
   const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
@@ -207,6 +213,7 @@ async function verifyAppleIdToken(
     exp?: number;
     sub?: string;
     email?: string;
+    email_verified?: boolean | string;
   };
   const audienceOk =
     payload.aud === clientId ||
@@ -221,5 +228,6 @@ async function verifyAppleIdToken(
     throw new Error("oauth_failed");
   }
   const email = typeof payload.email === "string" ? payload.email.toLowerCase() : null;
-  return { sub: payload.sub, email };
+  const emailVerified = payload.email_verified === true || payload.email_verified === "true";
+  return { sub: payload.sub, email, emailVerified };
 }

@@ -89,6 +89,7 @@ async function handle(request: NextRequest, provider: string) {
       provider,
       sub: identity.sub,
       email: identity.email,
+      emailVerified: identity.emailVerified,
       role,
     });
     if ("error" in account) {

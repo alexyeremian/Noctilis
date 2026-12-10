@@ -53,12 +53,8 @@ export async function POST(request: NextRequest) {
   );
 
   if ("error" in result) {
-    const error =
-      result.error === "password"
-        ? "Ce compte passe par Google ou Apple."
-        : "E-mail ou mot de passe incorrect.";
     return NextResponse.json(
-      { error },
+      { error: "E-mail ou mot de passe incorrect." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }

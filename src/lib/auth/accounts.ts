@@ -18,6 +18,7 @@ type UserRow = {
   password_hash: string | null;
   google_sub: string | null;
   apple_sub: string | null;
+  email_verified_at: string | Date | null;
 };
 
 type ProfileRow = {
@@ -91,7 +92,7 @@ export async function readProfile(userId: string): Promise<Viewer | null> {
 
 export async function findUserByEmail(email: string): Promise<UserRow | null> {
   const rows = await sql<UserRow>(
-    `SELECT id, email, password_hash, google_sub, apple_sub
+    `SELECT id, email, password_hash, google_sub, apple_sub, email_verified_at
      FROM users
      WHERE email = $1`,
     [email]
@@ -106,51 +107,96 @@ async function findUserBySub(
   const rows =
     provider === "google"
       ? await sql<UserRow>(
-          `SELECT id, email, password_hash, google_sub, apple_sub
+          `SELECT id, email, password_hash, google_sub, apple_sub, email_verified_at
            FROM users WHERE google_sub = $1`,
           [sub]
         )
       : await sql<UserRow>(
-          `SELECT id, email, password_hash, google_sub, apple_sub
+          `SELECT id, email, password_hash, google_sub, apple_sub, email_verified_at
            FROM users WHERE apple_sub = $1`,
           [sub]
         );
   return rows[0] ?? null;
 }
 
-export async function registerWithPassword(input: {
+const VERIFY_MS = 30 * 60 * 1000;
+
+export async function beginPasswordSignup(input: {
   email: string;
   passwordHash: string;
   role: AccountRole;
-}): Promise<{ token: string; userId: string }> {
+}): Promise<{ deliver: "link"; token: string } | { deliver: "notice" }> {
+  const existing = await findUserByEmail(input.email);
+  if (existing?.email_verified_at) return { deliver: "notice" };
+
+  const token = randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + VERIFY_MS).toISOString();
+  await sql(
+    `INSERT INTO pending_signups (email, role, password_hash, token_hash, expires_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (email) DO UPDATE
+       SET role = EXCLUDED.role,
+           password_hash = EXCLUDED.password_hash,
+           token_hash = EXCLUDED.token_hash,
+           expires_at = EXCLUDED.expires_at`,
+    [input.email, input.role, input.passwordHash, hashToken(token), expires]
+  );
+  return { deliver: "link", token };
+}
+
+export async function confirmEmailToken(
+  raw: string
+): Promise<{ token: string; userId: string } | null> {
+  if (!raw || raw.length < 20 || raw.length > 200) return null;
   const userId = randomUUID();
-  const token = await withTransaction(async (query) => {
-    await query(
-      `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)`,
-      [userId, input.email, input.passwordHash]
-    );
-    await query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
-    await query(
-      `INSERT INTO profiles (id, email, role) VALUES ($1, $2, $3)`,
-      [userId, input.email, input.role]
-    );
-    return insertSession(query, userId);
-  });
-  return { token, userId };
+  try {
+    return await withTransaction(async (query) => {
+      const pendingRows = await query<{
+        email: string;
+        role: string;
+        password_hash: string;
+      }>(
+        `DELETE FROM pending_signups
+         WHERE token_hash = $1 AND expires_at > NOW()
+         RETURNING email, role, password_hash`,
+        [hashToken(raw)]
+      );
+      const pending = pendingRows[0];
+      if (!pending || (pending.role !== "consumer" && pending.role !== "provider")) {
+        return null;
+      }
+      const existing = await query<{ id: string }>(
+        `SELECT id FROM users WHERE email = $1`,
+        [pending.email]
+      );
+      if (existing[0]) return null;
+      await query(
+        `INSERT INTO users (id, email, password_hash, email_verified_at)
+         VALUES ($1, $2, $3, NOW())`,
+        [userId, pending.email, pending.password_hash]
+      );
+      await query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+      await query(
+        `INSERT INTO profiles (id, email, role) VALUES ($1, $2, $3)`,
+        [userId, pending.email, pending.role]
+      );
+      const token = await insertSession(query, userId);
+      return { token, userId };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return null;
+    throw error;
+  }
 }
 
 export async function authenticatePassword(
   email: string,
   password: string
-): Promise<{ token: string; userId: string } | { error: "invalid" | "password" }> {
+): Promise<{ token: string; userId: string } | { error: "invalid" }> {
   const user = await findUserByEmail(email);
-  if (!user) {
-    await verifyPassword(password, null);
+  if (!user || !user.email_verified_at) {
+    await verifyPassword(password, user?.password_hash ?? null);
     return { error: "invalid" };
-  }
-  if (!user.password_hash) {
-    await verifyPassword(password, null);
-    return { error: "password" };
   }
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) return { error: "invalid" };
@@ -162,6 +208,7 @@ export async function establishOAuthAccount(input: {
   provider: "google" | "apple";
   sub: string;
   email: string | null;
+  emailVerified: boolean;
   role: AccountRole | null;
 }): Promise<
   { token: string; userId: string } | { error: "email" | "role" | "conflict" }
@@ -172,6 +219,8 @@ export async function establishOAuthAccount(input: {
     return { token, userId: bySub.id };
   }
 
+  if (!input.emailVerified) return { error: "email" };
+
   const email = input.email?.trim().toLowerCase() ?? "";
   if (!email || !email.includes("@")) return { error: "email" };
 
@@ -179,7 +228,25 @@ export async function establishOAuthAccount(input: {
   if (byEmail) {
     const current = input.provider === "google" ? byEmail.google_sub : byEmail.apple_sub;
     if (current && current !== input.sub) return { error: "conflict" };
-    if (!current) {
+    if (!byEmail.email_verified_at) {
+      await sql(`DELETE FROM sessions WHERE user_id = $1`, [byEmail.id]);
+      await sql(`DELETE FROM pending_signups WHERE email = $1`, [email]);
+      if (input.provider === "google") {
+        await sql(
+          `UPDATE users
+           SET google_sub = $2, password_hash = NULL, email_verified_at = NOW()
+           WHERE id = $1 AND email_verified_at IS NULL`,
+          [byEmail.id, input.sub]
+        );
+      } else {
+        await sql(
+          `UPDATE users
+           SET apple_sub = $2, password_hash = NULL, email_verified_at = NOW()
+           WHERE id = $1 AND email_verified_at IS NULL`,
+          [byEmail.id, input.sub]
+        );
+      }
+    } else if (!current) {
       if (input.provider === "google") {
         await sql(
           `UPDATE users SET google_sub = $2 WHERE id = $1 AND google_sub IS NULL`,
@@ -204,12 +271,14 @@ export async function establishOAuthAccount(input: {
     const token = await withTransaction(async (query) => {
       if (input.provider === "google") {
         await query(
-          `INSERT INTO users (id, email, google_sub) VALUES ($1, $2, $3)`,
+          `INSERT INTO users (id, email, google_sub, email_verified_at)
+           VALUES ($1, $2, $3, NOW())`,
           [userId, email, input.sub]
         );
       } else {
         await query(
-          `INSERT INTO users (id, email, apple_sub) VALUES ($1, $2, $3)`,
+          `INSERT INTO users (id, email, apple_sub, email_verified_at)
+           VALUES ($1, $2, $3, NOW())`,
           [userId, email, input.sub]
         );
       }

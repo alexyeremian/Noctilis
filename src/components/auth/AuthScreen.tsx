@@ -8,6 +8,7 @@ const ERRORS: Record<string, string> = {
   oauth: "La connexion n'a pas abouti. L'e-mail, lui, fonctionne.",
   role: "Choisissez votre place, puis recommencez.",
   config: "Ce bouton s'active dès que les clés sont ajoutées.",
+  verif: "Ce lien n'est plus valable.",
 };
 
 type Mode = "signup" | "login";
@@ -70,7 +71,21 @@ export function AuthScreen({
           ensuite: ensuite ?? undefined,
         }),
       });
-      const data = (await response.json()) as { error?: string; redirect?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        redirect?: string;
+        checkEmail?: boolean;
+        sent?: boolean;
+      };
+      if (data.checkEmail) {
+        setMessage(
+          data.sent
+            ? "Si cette adresse peut recevoir un message, le lien est parti. Ouvrez-le pour entrer."
+            : "Le lien de confirmation n'est pas envoyé pour le moment. Entrez avec Google."
+        );
+        setPending(false);
+        return;
+      }
       if (!response.ok || !data.redirect) {
         setMessage(data.error ?? "Impossible d'entrer pour le moment.");
         setPending(false);

@@ -9,10 +9,12 @@ const bucketMap = new Map<string, number[]>();
 
 function getClientKey(request: NextRequest, scope: string): string {
   const forwarded = request.headers.get("x-forwarded-for");
-  const ip =
-    forwarded?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    "local";
+  const hops =
+    forwarded
+      ?.split(",")
+      .map((part) => part.trim())
+      .filter(Boolean) ?? [];
+  const ip = hops.length > 0 ? hops[hops.length - 1] : "local";
   return `${scope}:${ip}`;
 }
 

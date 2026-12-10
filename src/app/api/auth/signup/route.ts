@@ -1,9 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { isUniqueViolation, registerWithPassword } from "@/lib/auth/accounts";
-import { setNextCookie, setSessionCookie } from "@/lib/auth/cookies";
+import { beginPasswordSignup } from "@/lib/auth/accounts";
+import { setNextCookie } from "@/lib/auth/cookies";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { sanitizeNext } from "@/lib/auth/doors";
+import {
+  sendExistingAccountNotice,
+  sendVerificationLink,
+  verificationMailReady,
+} from "@/lib/auth/mail";
+import { publicOrigin } from "@/lib/auth/oauth";
 import { hashPassword } from "@/lib/auth/password";
 import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
 
@@ -16,6 +22,14 @@ const bodySchema = z.object({
   role: z.enum(["consumer", "provider"]),
   ensuite: z.string().max(200).optional(),
 });
+
+function pendingResponse(sent: boolean) {
+  const response = NextResponse.json(
+    { ok: true, checkEmail: true, sent },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+  return response;
+}
 
 export async function POST(request: NextRequest) {
   if (!assertSameOriginWrite(request)) {
@@ -49,27 +63,30 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const sent = verificationMailReady();
   try {
-    const created = await registerWithPassword({
-      email: body.data.email.toLowerCase(),
-      passwordHash: await hashPassword(body.data.password),
-      role: body.data.role,
-    });
-    const response = NextResponse.json(
-      { ok: true, redirect: "/bienvenue" },
-      { headers: { "Cache-Control": "no-store" } }
-    );
-    setSessionCookie(response, created.token);
+    if (sent) {
+      const pending = await beginPasswordSignup({
+        email: body.data.email.toLowerCase(),
+        passwordHash: await hashPassword(body.data.password),
+        role: body.data.role,
+      });
+      try {
+        if (pending.deliver === "link") {
+          const link = `${publicOrigin(request)}/api/auth/verify?token=${encodeURIComponent(pending.token)}`;
+          await sendVerificationLink(body.data.email.toLowerCase(), link);
+        } else {
+          await sendExistingAccountNotice(body.data.email.toLowerCase());
+        }
+      } catch {
+        console.error("verify_mail_failed");
+      }
+    }
+    const response = pendingResponse(sent);
     const next = sanitizeNext(body.data.ensuite);
     if (next) setNextCookie(response, next);
     return response;
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      return NextResponse.json(
-        { error: "Cet e-mail a déjà un accès. Entrez avec votre mot de passe." },
-        { status: 409, headers: { "Cache-Control": "no-store" } }
-      );
-    }
+  } catch {
     console.error("signup_failed");
     return NextResponse.json(
       { error: "Impossible de créer l'accès pour le moment." },
