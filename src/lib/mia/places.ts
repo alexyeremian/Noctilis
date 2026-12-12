@@ -2,21 +2,17 @@ import { findCity } from "@/lib/mia/gazetteer";
 import type { CategorySlug } from "@/lib/types";
 import type { MiaBrief, PlaceCardModel } from "@/lib/mia/types";
 
-export function mapConfigured(): boolean {
-  return Boolean(process.env.MAPBOX_TOKEN?.trim());
-}
-
 export async function describePlace(brief: MiaBrief): Promise<PlaceCardModel> {
   const city = brief.location ? findCity(brief.location) : null;
   const reminders = regulatoryReminders(brief.categories, brief.constraints);
-  if (mapConfigured() && brief.location) {
+  if (brief.location) {
     const geocoded = await geocode(brief.location);
     if (geocoded) {
       return {
         status: "geocoded",
         headline: geocoded.name,
         detail:
-          "Point issu du géocodage. Ce n'est pas une autorisation de spectacle, ni une fiche de lieu vérifiée sur le terrain.",
+          "Point issu de la Géoplateforme, Base Adresse Nationale. Ce n'est pas une autorisation de spectacle, ni une fiche de lieu vérifiée sur le terrain.",
         points: [
           {
             id: "geocode",
@@ -24,10 +20,10 @@ export async function describePlace(brief: MiaBrief): Promise<PlaceCardModel> {
             lat: geocoded.lat,
             lng: geocoded.lng,
             kind: "repere",
-            caption: "Repère géocodé. Adéquation technique et réglementaire encore à vérifier.",
+            caption: "Repère officiel de l'adresse ou de la commune. Adéquation technique et réglementaire encore à vérifier.",
           },
         ],
-        geography: "Repère cartographique seulement.",
+        geography: "Coordonnées de la Base Adresse Nationale. Distance vers un site de spectacle : non calculée.",
         technical: "Non évaluée : superficie, obstacles et accès ne sont pas connus.",
         regulatory: "Non instruite. Un terrain visible n'autorise pas le spectacle.",
         reminders,
@@ -53,9 +49,8 @@ export async function describePlace(brief: MiaBrief): Promise<PlaceCardModel> {
   return {
     status: "reference",
     headline: `Centre de ${city.name}`,
-    detail: mapConfigured()
-      ? "Le géocodage n'a pas répondu. Le point est le centre-ville connu, pas un site de spectacle."
-      : "La recherche de parcs, domaines ou stades n'est pas branchée. Le point est le centre-ville, pas un lieu validé.",
+    detail:
+      "La Géoplateforme n'a pas répondu. Le point est le centre-ville connu, pas un site de spectacle.",
     points: [
       {
         id: city.name,
@@ -95,25 +90,34 @@ function regulatoryReminders(categories: CategorySlug[], constraints: string[]):
 }
 
 async function geocode(query: string): Promise<{ name: string; lat: number; lng: number } | null> {
-  const token = process.env.MAPBOX_TOKEN?.trim();
-  if (!token) return null;
-  const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
-  url.searchParams.set("access_token", token);
+  const url = new URL("https://data.geopf.fr/geocodage/search");
+  url.searchParams.set("q", query);
   url.searchParams.set("limit", "1");
-  url.searchParams.set("language", "fr");
-  url.searchParams.set("country", "fr");
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "NOCTILIS/1.0 (contact@noctilis.fr)",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!response.ok) return null;
     const payload = (await response.json()) as {
-      features?: { place_name?: string; center?: [number, number] }[];
+      features?: {
+        geometry?: { coordinates?: [number, number] };
+        properties?: { label?: string; score?: number };
+      }[];
     };
     const feature = payload.features?.[0];
-    if (!feature?.center || feature.center.length < 2) return null;
+    const coordinates = feature?.geometry?.coordinates;
+    if (!coordinates || coordinates.length < 2) return null;
+    const [lng, lat] = coordinates;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (typeof feature.properties?.score === "number" && feature.properties.score < 0.5) return null;
     return {
-      name: feature.place_name ?? query,
-      lng: feature.center[0],
-      lat: feature.center[1],
+      name: feature.properties?.label?.trim() || query,
+      lat,
+      lng,
     };
   } catch {
     return null;
