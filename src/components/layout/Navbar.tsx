@@ -15,6 +15,7 @@ export type NavViewer = {
 } | null;
 
 const BASE_LINKS = [
+  { href: "/mia", label: "Mia" },
   { href: "/spectacles", label: "Spectacles" },
   { href: "/entreprises", label: "Entreprises" },
 ];
@@ -25,7 +26,12 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
   const [scrolled, setScrolled] = useState(false);
   const showProposer = canSeeProposer(viewer?.role ?? null);
   const links = showProposer
-    ? [BASE_LINKS[0], { href: "/proposer", label: "Proposer" }, BASE_LINKS[1]]
+    ? [
+        BASE_LINKS[0],
+        BASE_LINKS[1],
+        { href: "/proposer", label: "Proposer" },
+        BASE_LINKS[2],
+      ]
     : BASE_LINKS;
   const primary =
     viewer?.role === "provider"
@@ -123,11 +129,13 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
                 key={link.href}
                 href={link.href}
                 data-testid={
-                  link.href === "/spectacles"
-                    ? "nav-spectacles"
-                    : link.href === "/proposer"
-                      ? "nav-proposer-link"
-                      : undefined
+                  link.href === "/mia"
+                    ? "nav-mia"
+                    : link.href === "/spectacles"
+                      ? "nav-spectacles"
+                      : link.href === "/proposer"
+                        ? "nav-proposer-link"
+                        : undefined
                 }
                 className={`rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                   active ? "text-white" : "text-slate-300 hover:text-white"
@@ -175,11 +183,13 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
                     key={link.href}
                     href={link.href}
                     data-testid={
-                      link.href === "/spectacles"
-                        ? "nav-spectacles-mobile"
-                        : link.href === "/proposer"
-                          ? "nav-proposer-mobile"
-                          : undefined
+                      link.href === "/mia"
+                        ? "nav-mia-mobile"
+                        : link.href === "/spectacles"
+                          ? "nav-spectacles-mobile"
+                          : link.href === "/proposer"
+                            ? "nav-proposer-mobile"
+                            : undefined
                     }
                     className={`rounded-2xl px-4 py-4 text-lg font-medium ${
                       active ? "bg-white/[0.06] text-white" : "text-slate-200"

@@ -77,13 +77,21 @@ export default async function HomePage() {
                   ))}
                 </div>
               </div>
-              <Link
-                href="/spectacles"
-                className="btn-primary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
-              >
-                Voir les spectacles
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  href="/spectacles"
+                  className="btn-primary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
+                >
+                  Voir les spectacles
+                  <ArrowUpRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  href="/mia"
+                  className="btn-secondary inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
+                >
+                  En parler avec Mia
+                </Link>
+              </div>
             </div>
           ) : null}
 

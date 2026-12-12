@@ -4,6 +4,7 @@ import { canSeeProposer } from "@/lib/auth/doors";
 import { getSession } from "@/lib/auth/session";
 
 const LINKS = [
+  { href: "/mia", label: "Mia" },
   { href: "/spectacles", label: "Spectacles" },
   { href: "/proposer", label: "Proposer" },
   { href: "/reserver", label: "Réserver" },
