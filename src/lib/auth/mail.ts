@@ -29,7 +29,7 @@ export async function sendVerificationLink(email: string, link: string): Promise
   await send(
     email,
     "Votre entrée NOCTILIS",
-    `Ouvrez ce lien pour entrer. Il expire dans trente minutes.\n\n${link}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.`
+    `Quelqu'un a demandé un accès pour cette adresse. Si c'est vous, ouvrez le lien et choisissez votre mot de passe. Le lien seul ne connecte personne. Il expire dans trente minutes.\n\n${link}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.`
   );
 }
 

@@ -8,19 +8,31 @@ export const MIA_GUEST_COOKIE = "noctilis_mia_guest";
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Compte connecté, ou visiteur local. Aucune clé n'est demandée. */
+function guestEmail(userId: string): string {
+  return `invite-${userId}@mia.noctilis.local`;
+}
+
+/** Compte connecté, ou visiteur déjà émis. Ne crée aucune ligne. */
 export async function miaActor(
   request: NextRequest
-): Promise<{ userId: string; setGuest: string | null }> {
+): Promise<{ userId: string | null; setGuest: string | null }> {
   const session = await getSession();
   if (session) return { userId: session.userId, setGuest: null };
   const current = request.cookies.get(MIA_GUEST_COOKIE)?.value ?? "";
-  const userId = UUID.test(current) ? current : randomUUID();
-  await sql(
-    `INSERT INTO users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
-    [userId, `invite-${userId}@mia.noctilis.local`]
+  if (!UUID.test(current)) return { userId: null, setGuest: null };
+  const rows = await sql<{ id: string }>(
+    `SELECT id FROM users WHERE id = $1 AND email = $2`,
+    [current, guestEmail(current)]
   );
-  return { userId, setGuest: current === userId ? null : userId };
+  if (!rows[0]) return { userId: null, setGuest: null };
+  return { userId: current, setGuest: null };
+}
+
+/** Nouveau visiteur, uniquement après le quota d'appels. */
+export async function issueGuest(): Promise<{ userId: string; setGuest: string }> {
+  const userId = randomUUID();
+  await sql(`INSERT INTO users (id, email) VALUES ($1, $2)`, [userId, guestEmail(userId)]);
+  return { userId, setGuest: userId };
 }
 
 export function rememberGuest(response: NextResponse, token: string | null) {
