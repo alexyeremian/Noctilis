@@ -38,7 +38,7 @@ export function AuthScreen({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!role) {
+    if (mode === "signup" && !role) {
       setMessage("Choisissez d'abord votre place.");
       return;
     }
