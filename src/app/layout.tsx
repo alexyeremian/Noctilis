@@ -111,8 +111,10 @@ export default async function RootLayout({
           }}
         />
         <Navbar viewer={viewer ? { email: viewer.email, role: viewer.role } : null} />
-        <main className="pt-16">{children}</main>
-        <Footer />
+        <main className={pathname.startsWith("/mia") ? "h-screen overflow-hidden pt-16" : "pt-16"}>
+          {children}
+        </main>
+        {pathname.startsWith("/mia") ? null : <Footer />}
       </body>
     </html>
   );

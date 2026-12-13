@@ -17,6 +17,7 @@ const EXACT_PATHS = new Set([
   "/entreprises",
   "/contact",
   "/comment-ca-marche",
+  "/mia",
 ]);
 
 /** Le consommateur ne voit pas Proposer. L'invité et le prestataire, si. */
