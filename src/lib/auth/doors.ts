@@ -1,8 +1,19 @@
 import type { AccountRole, Viewer } from "@/lib/auth/types";
 
-const PUBLIC_PATHS = ["/connexion", "/mentions"];
+const PUBLIC_PATHS = [
+  "/connexion",
+  "/mentions",
+  "/",
+  "/spectacles",
+  "/entreprises",
+  "/proposer",
+  "/reserver",
+  "/contact",
+  "/comment-ca-marche",
+  "/mia",
+];
 
-/** Pages ouvertes sans session : l'entrée, et les mentions exigées par la loi. */
+/** Catalogue, conversation Mia, entrée et mentions : ouverts sans session. */
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)

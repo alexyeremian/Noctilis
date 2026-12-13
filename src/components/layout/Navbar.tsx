@@ -42,7 +42,7 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
   const links = showProposer
     ? [BASE_LINKS[0], { href: "/proposer", label: "Proposer" }, BASE_LINKS[1]]
     : BASE_LINKS;
-  const miaHref = viewer ? "/mia" : "/connexion?ensuite=%2Fmia";
+  const miaHref = "/mia";
   const primary =
     viewer?.role === "provider"
       ? { href: "/proposer", label: "Proposer", testId: "nav-proposer" }
@@ -74,27 +74,6 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/connexion");
-  }
-
-  if (!viewer) {
-    return (
-      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#05060a]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
-          <Link href="/connexion" aria-label="NOCTILIS" className="rounded-xl">
-            <NoctilisLogo />
-          </Link>
-          <div className="flex items-center gap-2">
-            <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
-            <Link
-              href="/mentions"
-              className="hidden rounded-full px-3 py-2 text-sm font-medium text-slate-300 hover:text-white sm:inline"
-            >
-              Mentions
-            </Link>
-          </div>
-        </div>
-      </header>
-    );
   }
 
   const account = viewer ? (
@@ -131,10 +110,12 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
           >
             <NoctilisLogo />
           </Link>
-          <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
         </div>
 
         <div className="flex items-center gap-2">
+        <div className="lg:hidden">
+          <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
+        </div>
         <nav
           aria-label="Navigation principale"
           className="hidden items-center gap-1 lg:flex"
@@ -163,6 +144,7 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
               </Link>
             );
           })}
+          <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
           <Link
             href={primary.href}
             data-testid={primary.testId}
@@ -194,6 +176,7 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
             className="fixed inset-x-0 top-16 bottom-0 z-40 overflow-y-auto border-t border-white/10 bg-[#05060a] px-5 py-6 lg:hidden"
           >
             <nav aria-label="Navigation mobile" className="flex flex-col gap-2">
+              <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
               {links.map((link) => {
                 const active = isActive(link.href);
                 return (
