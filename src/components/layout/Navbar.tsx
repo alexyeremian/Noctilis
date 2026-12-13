@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { Menu, MessageCircle, X } from "lucide-react";
 import { NoctilisLogo } from "@/components/brand/NoctilisLogo";
 import { canSeeProposer } from "@/lib/auth/doors";
 import type { AccountRole } from "@/lib/auth/types";
@@ -15,10 +15,24 @@ export type NavViewer = {
 } | null;
 
 const BASE_LINKS = [
-  { href: "/mia", label: "Mia" },
   { href: "/spectacles", label: "Spectacles" },
   { href: "/entreprises", label: "Entreprises" },
 ];
+
+function MiaMenuLink({ href, active }: { href: string; active?: boolean }) {
+  return (
+    <Link
+      href={href}
+      data-testid="nav-mia"
+      aria-label="Conversation avec Mia"
+      aria-current={active ? "page" : undefined}
+      className="btn-primary inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold"
+    >
+      <MessageCircle className="h-4 w-4" aria-hidden />
+      Chat Mia
+    </Link>
+  );
+}
 
 export function Navbar({ viewer }: { viewer: NavViewer }) {
   const pathname = usePathname();
@@ -26,13 +40,9 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
   const [scrolled, setScrolled] = useState(false);
   const showProposer = canSeeProposer(viewer?.role ?? null);
   const links = showProposer
-    ? [
-        BASE_LINKS[0],
-        BASE_LINKS[1],
-        { href: "/proposer", label: "Proposer" },
-        BASE_LINKS[2],
-      ]
+    ? [BASE_LINKS[0], { href: "/proposer", label: "Proposer" }, BASE_LINKS[1]]
     : BASE_LINKS;
+  const miaHref = viewer ? "/mia" : "/connexion?ensuite=%2Fmia";
   const primary =
     viewer?.role === "provider"
       ? { href: "/proposer", label: "Proposer", testId: "nav-proposer" }
@@ -73,12 +83,15 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
           <Link href="/connexion" aria-label="NOCTILIS" className="rounded-xl">
             <NoctilisLogo />
           </Link>
-          <Link
-            href="/mentions"
-            className="rounded-full px-3 py-2 text-sm font-medium text-slate-300 hover:text-white"
-          >
-            Mentions
-          </Link>
+          <div className="flex items-center gap-2">
+            <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
+            <Link
+              href="/mentions"
+              className="hidden rounded-full px-3 py-2 text-sm font-medium text-slate-300 hover:text-white sm:inline"
+            >
+              Mentions
+            </Link>
+          </div>
         </div>
       </header>
     );
@@ -110,14 +123,18 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
       }`}
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-        <Link
-          href="/"
-          aria-label="NOCTILIS — Accueil"
-          className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70"
-        >
-          <NoctilisLogo />
-        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/"
+            aria-label="NOCTILIS — Accueil"
+            className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70"
+          >
+            <NoctilisLogo />
+          </Link>
+          <MiaMenuLink href={miaHref} active={pathname.startsWith("/mia")} />
+        </div>
 
+        <div className="flex items-center gap-2">
         <nav
           aria-label="Navigation principale"
           className="hidden items-center gap-1 lg:flex"
@@ -167,6 +184,7 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
         >
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
+        </div>
       </div>
 
       {mobileOpen &&

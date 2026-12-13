@@ -5,7 +5,7 @@ import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { isPublicPath } from "@/lib/auth/doors";
+import { isPublicPath, sanitizeNext } from "@/lib/auth/doors";
 import { getSession } from "@/lib/auth/session";
 import {
   SITE_DESCRIPTION,
@@ -79,7 +79,8 @@ export default async function RootLayout({
   const viewer = await getSession();
   const pathname = (await headers()).get("x-noctilis-path") ?? "";
   if (pathname !== "" && !viewer && !isPublicPath(pathname)) {
-    redirect("/connexion");
+    const next = sanitizeNext(pathname);
+    redirect(next ? `/connexion?ensuite=${encodeURIComponent(next)}` : "/connexion");
   }
   const onboardingExempt =
     pathname.startsWith("/bienvenue") || isPublicPath(pathname);
