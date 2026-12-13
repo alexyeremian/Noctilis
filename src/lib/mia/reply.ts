@@ -5,8 +5,18 @@ import { buildConcepts } from "@/lib/mia/concepts";
 import { describePlace } from "@/lib/mia/places";
 import { buildEstimate } from "@/lib/mia/quotes";
 import { polishText } from "@/lib/mia/model";
-import { detectIntent, intakeQuestion, mergeBrief, missingQuestion } from "@/lib/mia/understand";
+import { detectIntent, effectKnown, mergeBrief, missingQuestion, nextSlot } from "@/lib/mia/understand";
 import type { MiaAction, MiaBlock, MiaBrief, QuoteModel } from "@/lib/mia/types";
+import {
+  classifyTurn,
+  continueText,
+  helloText,
+  listenText,
+  proposeText,
+  toolText,
+  type SpokenShow,
+} from "@/lib/mia/voice";
+import type { Show } from "@/lib/types";
 
 export async function buildReply(input: {
   brief: MiaBrief;
@@ -14,43 +24,88 @@ export async function buildReply(input: {
   userId: string;
   action?: MiaAction;
 }): Promise<{ brief: MiaBrief; text: string; blocks: MiaBlock[]; quote: QuoteModel | null }> {
-  const brief = mergeBrief(input.brief, input.message, input.action);
+  const previous = input.brief;
+  const brief = mergeBrief(previous, input.message, input.action);
   const titled = matchShowByTitle(input.message);
   if (titled) {
     brief.selectedShowSlug = titled.slug;
     brief.categories = [titled.category];
   }
+  applyCorrections(previous, brief, input.message);
   const intent = detectIntent(input.message, input.action);
   const blocks: MiaBlock[] = [];
   let quote: QuoteModel | null = null;
   const lower = input.message.toLowerCase();
-  const asksAdvice = /recommand|meilleure|propose-moi|que me conseilles|vas-y|c'est bon/.test(lower);
-  const asksCatalog = /catalogue|quels spectacles|montre/.test(lower);
+  const asksAdvice = /recommand|meilleure|propose-moi|que me conseilles|vas-y|c'est bon|qu'est-ce que tu proposes|tu proposes quoi/.test(
+    lower
+  );
+  const asksCatalog = /catalogue|quels spectacles|montre-les|montre les/.test(lower);
+  const turn = classifyTurn(input.message);
+  const slot = nextSlot(brief);
   const question = missingQuestion(brief, intent);
+  const revising =
+    Boolean(previous.selectedShowSlug) &&
+    /autre proposition|un autre spectacle|autre chose|pas celui|pas ça|pas ca|pas ce spectacle|trop cher|moins cher|plus intime|moins spectaculaire/.test(
+      lower
+    );
+
+  if (turn === "hello" && !hasSubstance(brief)) {
+    blocks.push({ type: "suggestions", items: suggestionsFor("occasion", brief) });
+    const text = await polishText(helloText(), input.userId);
+    return { brief, text, blocks, quote: null };
+  }
+
   const stillListening =
     intent === "discover" &&
     !input.action &&
     !titled &&
     !asksAdvice &&
     !asksCatalog &&
-    intakeQuestion(brief) !== null;
+    !revising &&
+    slot !== null &&
+    !brief.selectedShowSlug;
 
-  if (stillListening && question) {
-    blocks.push({ type: "suggestions", items: suggestionsFor(question, brief) });
-    const text = await polishText(consult(brief, question), input.userId);
+  if (stillListening && slot) {
+    blocks.push({ type: "suggestions", items: suggestionsFor(question ?? "", brief) });
+    const text = await polishText(
+      listenText({ previous, brief, message: input.message, slot, turn }),
+      input.userId
+    );
+    return { brief, text, blocks, quote: null };
+  }
+
+  const chatting =
+    intent === "discover" &&
+    !input.action &&
+    !titled &&
+    !asksAdvice &&
+    !asksCatalog &&
+    Boolean(brief.selectedShowSlug) &&
+    !directionChanged(previous, brief);
+
+  if (chatting && brief.selectedShowSlug) {
+    const current = getShowBySlug(brief.selectedShowSlug);
+    blocks.push({
+      type: "suggestions",
+      items: followSuggestions(current?.title ?? "ce spectacle", question),
+    });
+    const text = await polishText(
+      continueText({
+        previous,
+        message: input.message,
+        brief,
+        show: current ? speakOf(current, brief) : null,
+        slot,
+        turn,
+      }),
+      input.userId
+    );
     return { brief, text, blocks, quote: null };
   }
 
   const shows = asksCatalog ? showsForBrief(advisingBrief(brief)) : bestShows(advisingBrief(brief));
 
-  if (
-    intent === "concepts" ||
-    (intent === "discover" &&
-      brief.categories.length === 0 &&
-      !brief.selectedShowSlug &&
-      !brief.aesthetic &&
-      intakeQuestion(brief) !== null)
-  ) {
+  if (intent === "concepts" || (asksAdvice && !effectKnown(brief) && !brief.selectedShowSlug)) {
     const concepts = buildConcepts(brief);
     if (concepts.length > 0) {
       blocks.push({ type: "concepts", items: concepts });
@@ -75,8 +130,9 @@ export async function buildReply(input: {
       type: "providers",
       items: providersFor(compared, brief),
     });
-  } else if (shows.length > 0 && intent !== "concepts" && intent !== "places") {
+  } else if (shows.length > 0 && intent !== "concepts" && intent !== "places" && effectKnown(advisingBrief(brief))) {
     const picked = shows.slice(0, asksCatalog ? 3 : 1);
+    if (!asksCatalog) brief.selectedShowSlug = picked[0].slug;
     blocks.push({ type: "shows", items: picked.map((show) => toShowCard(show, brief)) });
     blocks.push({ type: "providers", items: providersFor(picked, brief) });
     blocks.push({
@@ -86,7 +142,7 @@ export async function buildReply(input: {
           label: `Estimer ${picked[0].title}`,
           message: `Prépare une estimation pour ${picked[0].title}.`,
         },
-        { label: "Comparer", message: "Compare ces ateliers." },
+        { label: "Une autre piste", message: "Je voudrais une autre proposition." },
       ],
     });
   }
@@ -111,7 +167,16 @@ export async function buildReply(input: {
     });
   }
 
-  const text = await polishText(narrate(brief, question, blocks), input.userId);
+  const spokenPick = blocks.some((block) => block.type === "shows") ? shows[0] : show;
+  const spoken = spokenPick ? speakOf(spokenPick, brief) : null;
+  const kinds = blocks.map((block) => block.type);
+  const repeated = Boolean(spokenPick && (brief.dismissed ?? []).includes(spokenPick.slug));
+  const proposal =
+    spoken && kinds.includes("shows") && !kinds.includes("quote") && !kinds.includes("comparison")
+      ? proposeText({ previous, brief, show: spoken, slot, repeated })
+      : "";
+  const tools = toolText(kinds, spoken);
+  const text = await polishText(proposal || tools || "Dites-moi ce que vous voulez ajuster, je réoriente la proposition.", input.userId);
   return { brief, text, blocks, quote };
 }
 
@@ -134,50 +199,101 @@ function advisingBrief(brief: MiaBrief): MiaBrief {
   return { ...brief, categories };
 }
 
-function remembered(brief: MiaBrief): string {
-  const bits: string[] = [];
-  if (brief.eventLabel) bits.push(brief.eventLabel.toLowerCase());
-  if (brief.aesthetic) bits.push(brief.aesthetic.toLowerCase());
-  if (brief.location) bits.push(`à ${brief.location}`);
-  if (brief.dateLabel) bits.push(brief.dateLabel);
-  if (brief.attendees !== null) bits.push(`${brief.attendees.toLocaleString("fr-FR")} personnes`);
-  if (brief.budgetEur !== null) {
-    bits.push(`un budget de ${brief.budgetEur.toLocaleString("fr-FR")} €`);
+function speakOf(show: Show, brief: MiaBrief): SpokenShow {
+  return {
+    title: show.title,
+    subtitle: show.subtitle,
+    pitch: show.shortDescription,
+    providerName: show.provider.name,
+    providerCity: show.provider.city,
+    priceLabel: show.priceLabel,
+    duration: show.durationLabel,
+    audience: show.audienceLabel,
+    setting: show.indoorOutdoor,
+    coverage: show.coverageZone,
+    caution: audienceCaution(show, brief),
+  };
+}
+
+function audienceCaution(show: Show, brief: MiaBrief): string | null {
+  const notes: string[] = [];
+  if (brief.attendees !== null && brief.attendees < show.audienceMin) {
+    notes.push(
+      `Le catalogue le prévoit plutôt à partir de ${show.audienceMin.toLocaleString("fr-FR")} personnes, et vous m'en avez annoncé ${brief.attendees.toLocaleString("fr-FR")}.`
+    );
+  } else if (brief.attendees !== null && brief.attendees > show.audienceMax) {
+    notes.push(`Le catalogue s'arrête à ${show.audienceMax.toLocaleString("fr-FR")} personnes, et vous êtes au-dessus.`);
   }
-  if (bits.length === 0) return "Je vous écoute.";
-  return `Je retiens : ${bits.join(", ")}.`;
-}
-
-function consult(brief: MiaBrief, question: string): string {
-  return `${remembered(brief)} ${question} Je m'en sers pour vous proposer ensuite la prestation du catalogue la plus juste.`;
-}
-
-function narrate(brief: MiaBrief, question: string | null, blocks: MiaBlock[]): string {
-  const show = blocks.find((block) => block.type === "shows");
-  const parts: string[] = [remembered(brief)];
-  if (show && show.type === "shows" && show.items[0]) {
-    const pick = show.items[0];
-    parts.push(
-      `Avec ce que vous m'avez dit, la prestation la plus juste du catalogue est ${pick.title}, portée par ${pick.providerName}. ${pick.note} Le prix affiché est celui du catalogue, pas un devis ferme.`
+  if (brief.budgetEur !== null && show.priceFromEur !== null && show.priceFromEur > brief.budgetEur) {
+    notes.push(
+      `Le prix d'appel dépasse les ${brief.budgetEur.toLocaleString("fr-FR")} € que vous m'avez indiqués.`
     );
   }
-  if (blocks.some((block) => block.type === "concepts")) {
-    parts.push("Voici trois directions déjà publiées. Dites-moi celle qui vous attire.");
+  return notes.length > 0 ? notes.join(" ") : null;
+}
+
+function hasSubstance(brief: MiaBrief): boolean {
+  return Boolean(
+    brief.eventLabel ||
+      brief.location ||
+      brief.dateLabel ||
+      brief.aesthetic ||
+      brief.selectedShowSlug ||
+      brief.categories.length > 0 ||
+      brief.attendees !== null ||
+      brief.budgetEur !== null
+  );
+}
+
+function directionChanged(previous: MiaBrief, brief: MiaBrief): boolean {
+  return (
+    previous.eventLabel !== brief.eventLabel ||
+    previous.aesthetic !== brief.aesthetic ||
+    previous.attendees !== brief.attendees ||
+    previous.budgetEur !== brief.budgetEur ||
+    previous.categories.join() !== brief.categories.join() ||
+    (previous.dismissed ?? []).join() !== (brief.dismissed ?? []).join() ||
+    (previous.selectedShowSlug !== brief.selectedShowSlug && brief.selectedShowSlug === null)
+  );
+}
+
+function applyCorrections(previous: MiaBrief, brief: MiaBrief, message: string): void {
+  const lower = message.toLowerCase();
+  const reject = /autre proposition|un autre spectacle|autre chose|pas celui|pas ça|pas ca|pas ce spectacle|change de spectacle/.test(
+    lower
+  );
+  const cheaper = /trop cher|moins cher|trop élevé|trop eleve/.test(lower);
+  const intimate = /plus intime|moins spectaculaire|autour des gens|plus proche des invités/.test(lower);
+  if ((reject || cheaper || intimate) && previous.selectedShowSlug) {
+    if (!brief.dismissed.includes(previous.selectedShowSlug)) brief.dismissed.push(previous.selectedShowSlug);
+    if (brief.selectedShowSlug === previous.selectedShowSlug) brief.selectedShowSlug = null;
   }
-  if (blocks.some((block) => block.type === "places")) {
-    parts.push("Le point, s'il y en a un, est un repère. Il ne vaut ni visite technique, ni autorisation.");
+  if (cheaper && previous.selectedShowSlug) {
+    const current = getShowBySlug(previous.selectedShowSlug);
+    if (current?.priceFromEur != null && (brief.budgetEur === null || brief.budgetEur >= current.priceFromEur)) {
+      brief.budgetEur = current.priceFromEur - 1;
+    }
   }
-  if (blocks.some((block) => block.type === "comparison")) {
-    parts.push("Je compare seulement des ateliers du catalogue. Ce qui manque est indiqué.");
+  if (intimate) {
+    brief.aesthetic = "Immersif";
+    brief.categories = ["experiences-immersives"];
+    brief.selectedShowSlug = null;
   }
-  if (blocks.some((block) => block.type === "quote")) {
-    parts.push("L'estimation reprend le prix d'appel. Un atelier doit encore la confirmer.");
+}
+
+function followSuggestions(title: string, question: string | null): { label: string; message: string }[] {
+  const items = [
+    { label: `Estimer ${title}`, message: `Prépare une estimation pour ${title}.` },
+    { label: "Une autre piste", message: "Je voudrais une autre proposition." },
+  ];
+  if (question?.includes("budget")) items.push({ label: "40 000 €", message: "Budget de 40 000 €." });
+  else if (question?.includes("personnes")) items.push({ label: "200 personnes", message: "Environ 200 personnes." });
+  else if (question?.includes("date") || question?.includes("saison")) {
+    items.push({ label: "Cet été", message: "Ce sera cet été." });
+  } else if (question?.includes("avoir lieu") || question?.includes("ville")) {
+    items.push({ label: "Lyon", message: "À Lyon." });
   }
-  if (question && !show) parts.push(question);
-  if (parts.length === 1 && parts[0] === "Je vous écoute.") {
-    parts.push("Dites-moi ce qui change, je réajuste la proposition.");
-  }
-  return parts.join(" ");
+  return items;
 }
 
 function suggestionsFor(question: string, brief: MiaBrief): { label: string; message: string }[] {

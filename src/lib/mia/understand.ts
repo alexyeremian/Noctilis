@@ -1,6 +1,12 @@
 import type { CategorySlug } from "@/lib/types";
 import { findCity } from "@/lib/mia/gazetteer";
-import { emptyBrief, type MiaAction, type MiaBrief, type MiaIntent } from "@/lib/mia/types";
+import {
+  emptyBrief,
+  type IntakeSlot,
+  type MiaAction,
+  type MiaBrief,
+  type MiaIntent,
+} from "@/lib/mia/types";
 
 const CATEGORY_WORDS: { slug: CategorySlug; words: string[] }[] = [
   { slug: "drone-shows", words: ["drone", "drones", "essaim"] },
@@ -124,6 +130,8 @@ export function mergeBrief(previous: MiaBrief, text: string, action?: MiaAction)
     categories: [...previous.categories],
     constraints: [...previous.constraints],
     options: [...previous.options],
+    deferred: [...(previous.deferred ?? [])],
+    dismissed: [...(previous.dismissed ?? [])],
   };
   const lower = text.toLowerCase();
   const foundCategories = categoriesIn(text);
@@ -162,20 +170,73 @@ export function mergeBrief(previous: MiaBrief, text: string, action?: MiaAction)
   if (/sans coordination/.test(lower)) {
     next.options = next.options.filter((item) => item !== "Coordination");
   }
+  if (/\bciel\b|dans les airs/.test(lower) && !next.aesthetic) next.aesthetic = "Spectaculaire";
+  if (/au milieu|autour des invités|parmi les invités|proche des gens/.test(lower) && !next.aesthetic) {
+    next.aesthetic = "Immersif";
+  }
+  for (const slot of uncertainSlots(previous, text)) {
+    if (!slotFilled(next, slot) && !next.deferred.includes(slot)) next.deferred.push(slot);
+  }
   return next;
+}
+
+const SLOT_QUESTION: Record<IntakeSlot, string> = {
+  event: "Pour quelle occasion préparez-vous cela ?",
+  effect: "Quel effet cherchez-vous : le ciel, une façade, ou les invités au milieu du spectacle ?",
+  location: "Où cela doit-il avoir lieu ?",
+  date: "Avez-vous déjà une date, ou au moins une saison ?",
+  attendees: "Combien de personnes environ seront là ?",
+  budget: "Quel budget souhaitez-vous consacrer au spectacle ?",
+};
+
+/** Prochain sujet utile, sans reposer ce que la personne a laissé ouvert. */
+export function nextSlot(brief: MiaBrief): IntakeSlot | null {
+  const skip = new Set(brief.deferred ?? []);
+  if (!brief.eventLabel && !skip.has("event")) return "event";
+  if (!effectKnown(brief) && !skip.has("effect")) return "effect";
+  if (!brief.location && !skip.has("location")) return "location";
+  if (!brief.dateLabel && !skip.has("date")) return "date";
+  if (brief.attendees === null && !skip.has("attendees")) return "attendees";
+  if (brief.budgetEur === null && !skip.has("budget")) return "budget";
+  return null;
+}
+
+export function effectKnown(brief: MiaBrief): boolean {
+  return brief.categories.length > 0 || Boolean(brief.selectedShowSlug) || Boolean(brief.aesthetic);
+}
+
+function slotFilled(brief: MiaBrief, slot: IntakeSlot): boolean {
+  if (slot === "event") return Boolean(brief.eventLabel);
+  if (slot === "effect") return effectKnown(brief);
+  if (slot === "location") return Boolean(brief.location);
+  if (slot === "date") return Boolean(brief.dateLabel);
+  if (slot === "attendees") return brief.attendees !== null;
+  return brief.budgetEur !== null;
+}
+
+function uncertainSlots(previous: MiaBrief, text: string): IntakeSlot[] {
+  const lower = text.toLowerCase();
+  const unsure =
+    /je ne sais pas|j'en sais rien|jen sais rien|aucune idée|aucune idee|pas encore|on verra|plus tard|je sais pas|pas fixé|pas fixee|pas fixée|pas décidé|pas decide|à voir|a voir|aucune date|pas de budget|budget ouvert|date ouverte|peu importe/.test(
+      lower
+    );
+  if (!unsure) return [];
+  const named: IntakeSlot[] = [];
+  if (/date|saison|quand/.test(lower)) named.push("date");
+  if (/budget|enveloppe/.test(lower)) named.push("budget");
+  if (/lieu|ville|adresse/.test(lower)) named.push("location");
+  if (/personne|invité|invite|jauge/.test(lower)) named.push("attendees");
+  if (/occasion/.test(lower)) named.push("event");
+  if (/effet|ambiance|ciel|façade|facade/.test(lower)) named.push("effect");
+  if (named.length > 0) return named;
+  const current = nextSlot(previous);
+  return current ? [current] : [];
 }
 
 /** Une seule question à la fois, dans l'ordre utile pour choisir une prestation. */
 export function intakeQuestion(brief: MiaBrief): string | null {
-  if (!brief.eventLabel) return "Pour quelle occasion préparez-vous cela ?";
-  if (brief.categories.length === 0 && !brief.selectedShowSlug && !brief.aesthetic) {
-    return "Quel effet cherchez-vous : le ciel, une façade, ou les invités au milieu du spectacle ?";
-  }
-  if (!brief.location) return "Où cela doit-il avoir lieu ?";
-  if (!brief.dateLabel) return "Avez-vous déjà une date, ou au moins une saison ?";
-  if (brief.attendees === null) return "Combien de personnes environ seront là ?";
-  if (brief.budgetEur === null) return "Quel budget souhaitez-vous consacrer au spectacle ?";
-  return null;
+  const slot = nextSlot(brief);
+  return slot ? SLOT_QUESTION[slot] : null;
 }
 
 export function missingQuestion(brief: MiaBrief, intent: MiaIntent): string | null {

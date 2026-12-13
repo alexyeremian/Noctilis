@@ -21,13 +21,13 @@ export async function polishText(text: string, userId: string): Promise<string> 
       },
       body: JSON.stringify({
         model: process.env.MIA_MODEL?.trim() || "gpt-4o-mini",
-        temperature: 0.2,
-        max_tokens: 180,
+        temperature: 0.4,
+        max_tokens: 420,
         messages: [
           {
             role: "system",
             content:
-              "Réécris en deux phrases françaises. N'ajoute aucun lieu, prix, pourcentage, entreprise ou spectacle absent du texte. Réponds uniquement par le texte.",
+              "Tu es Mia, une assistante qui parle à une personne. Garde le vouvoiement, le ton parlé, et le sens. N'ajoute aucun lieu, prix, pourcentage, entreprise ou spectacle absent du texte. Ne raccourcis pas en dessous du nombre de phrases d'origine. Réponds uniquement par le texte.",
           },
           { role: "user", content: text.slice(0, 800) },
         ],
@@ -39,7 +39,7 @@ export async function polishText(text: string, userId: string): Promise<string> 
       choices?: { message?: { content?: string } }[];
     };
     const next = payload.choices?.[0]?.message?.content?.trim();
-    if (!next || next.length > 600) return text;
+    if (!next || next.length > 1400) return text;
     return next;
   } catch {
     return text;
