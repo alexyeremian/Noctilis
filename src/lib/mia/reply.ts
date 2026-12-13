@@ -1,11 +1,11 @@
 import { SHOWS, getShowBySlug } from "@/data/shows";
-import { chosenShow, comparisonShows, providersFor, showsForBrief, toShowCard } from "@/lib/mia/catalog";
+import { bestShows, chosenShow, comparisonShows, providersFor, showsForBrief, toShowCard } from "@/lib/mia/catalog";
 import { compareShows } from "@/lib/mia/compare";
 import { buildConcepts } from "@/lib/mia/concepts";
 import { describePlace } from "@/lib/mia/places";
 import { buildEstimate } from "@/lib/mia/quotes";
 import { polishText } from "@/lib/mia/model";
-import { detectIntent, mergeBrief, missingQuestion } from "@/lib/mia/understand";
+import { detectIntent, intakeQuestion, mergeBrief, missingQuestion } from "@/lib/mia/understand";
 import type { MiaAction, MiaBlock, MiaBrief, QuoteModel } from "@/lib/mia/types";
 
 export async function buildReply(input: {
@@ -23,10 +23,34 @@ export async function buildReply(input: {
   const intent = detectIntent(input.message, input.action);
   const blocks: MiaBlock[] = [];
   let quote: QuoteModel | null = null;
-  const shows = showsForBrief(brief);
+  const lower = input.message.toLowerCase();
+  const asksAdvice = /recommand|meilleure|propose-moi|que me conseilles|vas-y|c'est bon/.test(lower);
+  const asksCatalog = /catalogue|quels spectacles|montre/.test(lower);
   const question = missingQuestion(brief, intent);
+  const stillListening =
+    intent === "discover" &&
+    !input.action &&
+    !titled &&
+    !asksAdvice &&
+    !asksCatalog &&
+    intakeQuestion(brief) !== null;
 
-  if (intent === "concepts" || (intent === "discover" && brief.categories.length === 0 && !brief.selectedShowSlug)) {
+  if (stillListening && question) {
+    blocks.push({ type: "suggestions", items: suggestionsFor(question, brief) });
+    const text = await polishText(consult(brief, question), input.userId);
+    return { brief, text, blocks, quote: null };
+  }
+
+  const shows = asksCatalog ? showsForBrief(advisingBrief(brief)) : bestShows(advisingBrief(brief));
+
+  if (
+    intent === "concepts" ||
+    (intent === "discover" &&
+      brief.categories.length === 0 &&
+      !brief.selectedShowSlug &&
+      !brief.aesthetic &&
+      intakeQuestion(brief) !== null)
+  ) {
     const concepts = buildConcepts(brief);
     if (concepts.length > 0) {
       blocks.push({ type: "concepts", items: concepts });
@@ -52,16 +76,17 @@ export async function buildReply(input: {
       items: providersFor(compared, brief),
     });
   } else if (shows.length > 0 && intent !== "concepts" && intent !== "places") {
-    blocks.push({ type: "shows", items: shows.map((show) => toShowCard(show, brief)) });
-    blocks.push({ type: "providers", items: providersFor(shows, brief) });
+    const picked = shows.slice(0, asksCatalog ? 3 : 1);
+    blocks.push({ type: "shows", items: picked.map((show) => toShowCard(show, brief)) });
+    blocks.push({ type: "providers", items: providersFor(picked, brief) });
     blocks.push({
       type: "suggestions",
       items: [
-        ...shows.slice(0, 2).map((show) => ({
-          label: `Estimer ${show.title}`,
-          message: `Prépare une estimation pour ${show.title}.`,
-        })),
-        { label: "Comparer les ateliers", message: "Compare ces ateliers." },
+        {
+          label: `Estimer ${picked[0].title}`,
+          message: `Prépare une estimation pour ${picked[0].title}.`,
+        },
+        { label: "Comparer", message: "Compare ces ateliers." },
       ],
     });
   }
@@ -86,7 +111,7 @@ export async function buildReply(input: {
     });
   }
 
-  const text = await polishText(narrate(brief, intent, question, blocks), input.userId);
+  const text = await polishText(narrate(brief, question, blocks), input.userId);
   return { brief, text, blocks, quote };
 }
 
@@ -96,44 +121,106 @@ function matchShowByTitle(message: string): ReturnType<typeof getShowBySlug> {
   return found ? getShowBySlug(found.slug) : undefined;
 }
 
-function narrate(
-  brief: MiaBrief,
-  intent: string,
-  question: string | null,
-  blocks: MiaBlock[]
-): string {
-  const parts: string[] = [];
-  if (blocks.some((block) => block.type === "concepts")) {
-    parts.push("Trois directions existent dans le catalogue. Chacune s'appuie sur un spectacle déjà publié.");
+function advisingBrief(brief: MiaBrief): MiaBrief {
+  if (brief.categories.length > 0 || brief.selectedShowSlug) return brief;
+  const categories =
+    brief.aesthetic === "Immersif"
+      ? (["experiences-immersives"] as MiaBrief["categories"])
+      : brief.aesthetic === "Futuriste"
+        ? (["spectacles-technologiques"] as MiaBrief["categories"])
+        : brief.aesthetic === "Spectaculaire"
+          ? (["drone-shows"] as MiaBrief["categories"])
+          : brief.categories;
+  return { ...brief, categories };
+}
+
+function remembered(brief: MiaBrief): string {
+  const bits: string[] = [];
+  if (brief.eventLabel) bits.push(brief.eventLabel.toLowerCase());
+  if (brief.aesthetic) bits.push(brief.aesthetic.toLowerCase());
+  if (brief.location) bits.push(`à ${brief.location}`);
+  if (brief.dateLabel) bits.push(brief.dateLabel);
+  if (brief.attendees !== null) bits.push(`${brief.attendees.toLocaleString("fr-FR")} personnes`);
+  if (brief.budgetEur !== null) {
+    bits.push(`un budget de ${brief.budgetEur.toLocaleString("fr-FR")} €`);
   }
-  if (blocks.some((block) => block.type === "shows")) {
-    parts.push("Voici ce que le catalogue permet de montrer, sans inventer d'atelier.");
+  if (bits.length === 0) return "Je vous écoute.";
+  return `Je retiens : ${bits.join(", ")}.`;
+}
+
+function consult(brief: MiaBrief, question: string): string {
+  return `${remembered(brief)} ${question} Je m'en sers pour vous proposer ensuite la prestation du catalogue la plus juste.`;
+}
+
+function narrate(brief: MiaBrief, question: string | null, blocks: MiaBlock[]): string {
+  const show = blocks.find((block) => block.type === "shows");
+  const parts: string[] = [remembered(brief)];
+  if (show && show.type === "shows" && show.items[0]) {
+    const pick = show.items[0];
+    parts.push(
+      `Avec ce que vous m'avez dit, la prestation la plus juste du catalogue est ${pick.title}, portée par ${pick.providerName}. ${pick.note} Le prix affiché est celui du catalogue, pas un devis ferme.`
+    );
+  }
+  if (blocks.some((block) => block.type === "concepts")) {
+    parts.push("Voici trois directions déjà publiées. Dites-moi celle qui vous attire.");
   }
   if (blocks.some((block) => block.type === "places")) {
     parts.push("Le point, s'il y en a un, est un repère. Il ne vaut ni visite technique, ni autorisation.");
   }
   if (blocks.some((block) => block.type === "comparison")) {
-    parts.push("La comparaison ne retient que les ateliers du catalogue. Ce qui manque est indiqué.");
+    parts.push("Je compare seulement des ateliers du catalogue. Ce qui manque est indiqué.");
   }
   if (blocks.some((block) => block.type === "quote")) {
-    parts.push("L'estimation reprend le prix d'appel. Ce n'est pas un devis ferme.");
+    parts.push("L'estimation reprend le prix d'appel. Un atelier doit encore la confirmer.");
   }
-  if (brief.budgetEur !== null && parts.length === 0) {
-    parts.push(`Budget retenu : ${brief.budgetEur.toLocaleString("fr-FR")} €.`);
-  }
-  if (question) parts.push(question);
-  if (parts.length === 0) {
-    parts.push("Je garde le fil. Dites-moi ce qui change.");
+  if (question && !show) parts.push(question);
+  if (parts.length === 1 && parts[0] === "Je vous écoute.") {
+    parts.push("Dites-moi ce qui change, je réajuste la proposition.");
   }
   return parts.join(" ");
 }
 
 function suggestionsFor(question: string, brief: MiaBrief): { label: string; message: string }[] {
-  if (question.includes("ville")) {
+  if (question.includes("occasion")) {
+    return [
+      { label: "Mariage", message: "C'est pour un mariage." },
+      { label: "Inauguration", message: "C'est pour une inauguration." },
+      { label: "Entreprise", message: "C'est une soirée d'entreprise." },
+    ];
+  }
+  if (question.includes("effet") || question.includes("direction")) {
+    return [
+      { label: "Dans le ciel", message: "Je veux quelque chose de spectaculaire dans le ciel." },
+      { label: "Sur une façade", message: "Je veux un mapping sur une façade." },
+      { label: "Autour des invités", message: "Je veux une expérience immersive." },
+    ];
+  }
+  if (question.includes("ville") || question.includes("avoir lieu")) {
     return [
       { label: "Lyon", message: "À Lyon." },
       { label: "Paris", message: "À Paris." },
       { label: "Versailles", message: "Près de Versailles." },
+    ];
+  }
+  if (question.includes("date") || question.includes("saison")) {
+    return [
+      { label: "Cet été", message: "Ce sera cet été." },
+      { label: "En septembre", message: "Ce sera en septembre." },
+      { label: "Pas encore", message: "La date n'est pas encore fixée, disons à l'automne." },
+    ];
+  }
+  if (question.includes("personnes")) {
+    return [
+      { label: "150 personnes", message: "Environ 150 personnes." },
+      { label: "500 personnes", message: "Environ 500 personnes." },
+      { label: "2 000 personnes", message: "Environ 2 000 personnes." },
+    ];
+  }
+  if (question.includes("budget") && brief.budgetEur === null) {
+    return [
+      { label: "40 000 €", message: "Budget de 40 000 €." },
+      { label: "80 000 €", message: "Budget de 80 000 €." },
+      { label: "150 000 €", message: "Budget de 150 000 €." },
     ];
   }
   if (question.includes("spectacle")) {
@@ -141,19 +228,6 @@ function suggestionsFor(question: string, brief: MiaBrief): { label: string; mes
       { label: "Drones", message: "Un spectacle de drones." },
       { label: "Mapping", message: "Un mapping vidéo." },
       { label: "Immersif", message: "Une expérience immersive." },
-    ];
-  }
-  if (question.includes("budget") && brief.budgetEur === null) {
-    return [
-      { label: "80 000 €", message: "Budget de 80 000 €." },
-      { label: "150 000 €", message: "Budget de 150 000 €." },
-    ];
-  }
-  if (question.includes("direction")) {
-    return [
-      { label: "Drones", message: "Je préfère un spectacle de drones." },
-      { label: "Lasers", message: "Je préfère un spectacle laser." },
-      { label: "Mapping", message: "Je préfère un mapping vidéo." },
     ];
   }
   return [];

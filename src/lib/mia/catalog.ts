@@ -111,6 +111,15 @@ export function comparisonShows(brief: MiaBrief): Show[] {
   return picked;
 }
 
+/** La prestation du catalogue la plus proche de ce qui a été dit. */
+export function bestShows(brief: MiaBrief): Show[] {
+  const pool =
+    brief.categories.length > 0
+      ? SHOWS.filter((show) => brief.categories.includes(show.category))
+      : SHOWS;
+  return [...pool].sort((left, right) => score(right, brief) - score(left, brief)).slice(0, 1);
+}
+
 export function chosenShow(brief: MiaBrief): Show | null {
   if (brief.selectedShowSlug) return getShowBySlug(brief.selectedShowSlug) ?? null;
   return showsForBrief(brief)[0] ?? null;

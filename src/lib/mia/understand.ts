@@ -58,9 +58,13 @@ export function parseDate(text: string): string | null {
   ];
   const lower = text.toLowerCase();
   const named = months.find((month) => lower.includes(month));
-  if (!named) return null;
-  const day = lower.match(new RegExp(`(\\d{1,2})\\s+${named}`));
-  return day ? `${day[1]} ${named}` : named;
+  if (named) {
+    const day = lower.match(new RegExp(`(\\d{1,2})\\s+${named}`));
+    return day ? `${day[1]} ${named}` : named;
+  }
+  const season = ["printemps", "été", "ete", "automne", "hiver"].find((item) => lower.includes(item));
+  if (season === "ete") return "été";
+  return season ?? null;
 }
 
 function categoriesIn(text: string): CategorySlug[] {
@@ -85,6 +89,12 @@ function eventLabel(text: string): string | null {
     ["lancement", "Lancement"],
     ["anniversaire", "Anniversaire"],
     ["convention", "Convention"],
+    ["conférence", "Conférence"],
+    ["conference", "Conférence"],
+    ["fête", "Fête"],
+    ["fete", "Fête"],
+    ["privé", "Événement privé"],
+    ["prive", "Événement privé"],
   ];
   const found = pairs.find(([needle]) => lower.includes(needle));
   return found ? found[1] : null;
@@ -155,20 +165,28 @@ export function mergeBrief(previous: MiaBrief, text: string, action?: MiaAction)
   return next;
 }
 
+/** Une seule question à la fois, dans l'ordre utile pour choisir une prestation. */
+export function intakeQuestion(brief: MiaBrief): string | null {
+  if (!brief.eventLabel) return "Pour quelle occasion préparez-vous cela ?";
+  if (brief.categories.length === 0 && !brief.selectedShowSlug && !brief.aesthetic) {
+    return "Quel effet cherchez-vous : le ciel, une façade, ou les invités au milieu du spectacle ?";
+  }
+  if (!brief.location) return "Où cela doit-il avoir lieu ?";
+  if (!brief.dateLabel) return "Avez-vous déjà une date, ou au moins une saison ?";
+  if (brief.attendees === null) return "Combien de personnes environ seront là ?";
+  if (brief.budgetEur === null) return "Quel budget souhaitez-vous consacrer au spectacle ?";
+  return null;
+}
+
 export function missingQuestion(brief: MiaBrief, intent: MiaIntent): string | null {
   if (intent === "places" && !brief.location) {
     return "Dans quelle ville, ou près de quel lieu ?";
   }
   if (intent === "quote" && brief.categories.length === 0 && !brief.selectedShowSlug) {
-    return "Quel type de spectacle faut-il chiffrer ?";
+    return "Quel spectacle dois-je chiffrer ?";
   }
-  if (intent === "compare" || intent === "places" || intent === "concepts") return null;
-  if (brief.categories.length === 0 && !brief.selectedShowSlug) {
-    return "Quelle direction vous parle : drones, lasers, mapping, immersif ?";
-  }
-  if (!brief.location) return "Où cela doit-il avoir lieu ?";
-  if (brief.budgetEur === null && intent !== "discover") return "Quel budget avez-vous en tête ?";
-  return null;
+  if (intent === "compare" || intent === "concepts") return null;
+  return intakeQuestion(brief);
 }
 
 export function freshBrief(): MiaBrief {

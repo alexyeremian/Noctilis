@@ -7,14 +7,14 @@ import type { MiaMessage, ProjectSummary, QuoteModel } from "@/lib/mia/types";
 const WELCOME: MiaMessage = {
   id: "welcome",
   role: "mia",
-  text: "Bonjour, je suis Mia. Décrivez l'événement comme à une agence : la ville, le budget, ou simplement l'effet que vous cherchez.",
+  text: "Bonjour, je suis Mia. Je m'occupe de votre événement : je vous pose quelques questions, je retiens vos réponses, puis je vous propose la prestation du catalogue qui vous correspond le mieux. Pour commencer, quelle est l'occasion ?",
   blocks: [
     {
       type: "suggestions",
       items: [
-        { label: "Inauguration spectaculaire", message: "Je veux quelque chose d'impressionnant pour une inauguration." },
-        { label: "Drones à Lyon", message: "Je dispose de 100 000 € et je veux un spectacle de drones à Lyon." },
-        { label: "Lieux près de Versailles", message: "Trouve-moi un endroit adapté pour un spectacle de drones près de Versailles." },
+        { label: "Mariage", message: "C'est pour un mariage." },
+        { label: "Inauguration", message: "C'est pour une inauguration." },
+        { label: "Entreprise", message: "C'est une soirée d'entreprise." },
       ],
     },
   ],
