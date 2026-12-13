@@ -11,6 +11,7 @@ import type { MiaAction, MiaBlock, MiaBrief, QuoteModel } from "@/lib/mia/types"
 export async function buildReply(input: {
   brief: MiaBrief;
   message: string;
+  userId: string;
   action?: MiaAction;
 }): Promise<{ brief: MiaBrief; text: string; blocks: MiaBlock[]; quote: QuoteModel | null }> {
   const brief = mergeBrief(input.brief, input.message, input.action);
@@ -85,7 +86,7 @@ export async function buildReply(input: {
     });
   }
 
-  const text = await polishText(narrate(brief, intent, question, blocks));
+  const text = await polishText(narrate(brief, intent, question, blocks), input.userId);
   return { brief, text, blocks, quote };
 }
 

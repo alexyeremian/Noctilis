@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { createContactMessage } from "@/lib/db";
 import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
 import { contactSchema } from "@/lib/validation";
@@ -6,6 +7,9 @@ import { contactSchema } from "@/lib/validation";
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  if (!assertSameOriginWrite(request)) {
+    return NextResponse.json({ error: "Requête refusée." }, { status: 403 });
+  }
   const limit = checkRateLimit(request, "contact");
   if (!limit.allowed) {
     return NextResponse.json(

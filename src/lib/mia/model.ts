@@ -1,8 +1,17 @@
+import { takeBudget } from "@/lib/rate-limit";
+
+const HOUR_MS = 60 * 60 * 1000;
+
 /** Modèle optionnel. Sans clé, Mia reste sur le catalogue. */
-export async function polishText(text: string): Promise<string> {
+export async function polishText(text: string, userId: string): Promise<string> {
   const key = process.env.MIA_API_KEY?.trim();
   const url = process.env.MIA_API_URL?.trim();
   if (!key || !url) return text;
+  const allowed = takeBudget([
+    { key: `mia-model:${userId}`, max: 6, windowMs: HOUR_MS },
+    { key: "mia-model:all", max: 40, windowMs: HOUR_MS },
+  ]);
+  if (!allowed) return text;
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -20,7 +29,7 @@ export async function polishText(text: string): Promise<string> {
             content:
               "Réécris en deux phrases françaises. N'ajoute aucun lieu, prix, pourcentage, entreprise ou spectacle absent du texte. Réponds uniquement par le texte.",
           },
-          { role: "user", content: text },
+          { role: "user", content: text.slice(0, 800) },
         ],
       }),
       signal: AbortSignal.timeout(8000),

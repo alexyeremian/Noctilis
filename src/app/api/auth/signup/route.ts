@@ -11,7 +11,7 @@ import {
 } from "@/lib/auth/mail";
 import { publicOrigin } from "@/lib/auth/oauth";
 import { hashPassword } from "@/lib/auth/password";
-import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
+import { checkRateLimit, parseBoundedJson, takeScopedBudget } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,19 +64,30 @@ export async function POST(request: NextRequest) {
   }
 
   const sent = verificationMailReady();
+  const email = body.data.email.toLowerCase();
+  const maySend =
+    sent &&
+    takeScopedBudget(
+      request,
+      [{ scope: "auth-signup-mail", max: 5, windowMs: 60 * 60 * 1000 }],
+      [
+        { key: `signup-mail:${email}`, max: 1, windowMs: 30 * 60 * 1000 },
+        { key: "signup-mail:all", max: 30, windowMs: 60 * 60 * 1000 },
+      ]
+    );
   try {
-    if (sent) {
+    if (maySend) {
       const pending = await beginPasswordSignup({
-        email: body.data.email.toLowerCase(),
+        email,
         passwordHash: await hashPassword(body.data.password),
         role: body.data.role,
       });
       try {
         if (pending.deliver === "link") {
           const link = `${publicOrigin(request)}/api/auth/verify?token=${encodeURIComponent(pending.token)}`;
-          await sendVerificationLink(body.data.email.toLowerCase(), link);
+          await sendVerificationLink(email, link);
         } else {
-          await sendExistingAccountNotice(body.data.email.toLowerCase());
+          await sendExistingAccountNotice(email);
         }
       } catch {
         console.error("verify_mail_failed");

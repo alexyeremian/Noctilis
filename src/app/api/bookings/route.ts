@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getShowBySlug } from "@/data/shows";
+import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { createBooking } from "@/lib/db";
 import { paymentGateway } from "@/lib/payments";
 import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
@@ -8,6 +9,9 @@ import { bookingSchema } from "@/lib/validation";
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  if (!assertSameOriginWrite(request)) {
+    return NextResponse.json({ error: "Requête refusée." }, { status: 403 });
+  }
   const limit = checkRateLimit(request, "bookings");
   if (!limit.allowed) {
     return NextResponse.json(

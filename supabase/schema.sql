@@ -366,3 +366,26 @@ create policy "Utilisateur met à jour son propre profil"
   on public.profiles for update
   using (auth.uid() = id)
   with check (auth.uid() = id);
+
+-- Le propriétaire de la ligne peut compléter son questionnaire.
+-- Il ne peut pas changer son identifiant, son e-mail, son rôle ni sa date de création.
+create or replace function public.guard_profile_privileges()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.id is distinct from old.id
+     or new.email is distinct from old.email
+     or new.role is distinct from old.role
+     or new.created_at is distinct from old.created_at
+  then
+    raise exception 'profile privileges are immutable';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_profiles_guard on public.profiles;
+create trigger trg_profiles_guard
+  before update on public.profiles
+  for each row execute function public.guard_profile_privileges();

@@ -48,6 +48,46 @@ export function checkRateLimit(
   return { allowed: true, retryAfterSec: 0 };
 }
 
+type Budget = { key: string; max: number; windowMs: number };
+
+/** Retient chaque quota ensemble, ou aucun. Un refus ne consomme pas les autres. */
+export function takeBudget(limits: Budget[]): boolean {
+  const now = Date.now();
+  if (bucketMap.size > MAX_TRACKED_KEYS) {
+    bucketMap.clear();
+  }
+  const fresh = limits.map((limit) => ({
+    limit,
+    timestamps: (bucketMap.get(limit.key) ?? []).filter(
+      (ts) => now - ts < limit.windowMs
+    ),
+  }));
+  if (fresh.some((item) => item.timestamps.length >= item.limit.max)) {
+    for (const item of fresh) bucketMap.set(item.limit.key, item.timestamps);
+    return false;
+  }
+  for (const item of fresh) {
+    item.timestamps.push(now);
+    bucketMap.set(item.limit.key, item.timestamps);
+  }
+  return true;
+}
+
+export function takeScopedBudget(
+  request: NextRequest,
+  scoped: { scope: string; max: number; windowMs: number }[],
+  extra: Budget[] = []
+): boolean {
+  return takeBudget([
+    ...scoped.map((item) => ({
+      key: getClientKey(request, item.scope),
+      max: item.max,
+      windowMs: item.windowMs,
+    })),
+    ...extra,
+  ]);
+}
+
 export async function parseBoundedJson(
   request: NextRequest
 ): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {

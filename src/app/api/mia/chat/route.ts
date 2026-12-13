@@ -67,6 +67,7 @@ export async function POST(request: NextRequest) {
   const reply = await buildReply({
     brief: project.brief,
     message: body.data.message,
+    userId: viewer.userId,
     action: body.data.action as MiaAction | undefined,
   });
   let blocks: MiaBlock[] = reply.blocks;
