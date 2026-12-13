@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
-import { getSession } from "@/lib/auth/session";
+import { miaActor, rememberGuest } from "@/lib/mia/guest";
 import { buildReply } from "@/lib/mia/reply";
 import {
   appendMessage,
@@ -34,10 +34,8 @@ export async function POST(request: NextRequest) {
   if (!assertSameOriginWrite(request)) {
     return NextResponse.json({ error: "Requête refusée." }, { status: 403 });
   }
-  const viewer = await getSession();
-  if (!viewer) {
-    return NextResponse.json({ error: "Entrez pour parler à Mia." }, { status: 401 });
-  }
+  const actor = await miaActor(request);
+  const userId = actor.userId;
   const limit = checkRateLimit(request, "mia-chat");
   if (!limit.allowed) {
     return NextResponse.json(
@@ -55,29 +53,29 @@ export async function POST(request: NextRequest) {
   }
 
   const existing = body.data.projectId
-    ? await readProject(viewer.userId, body.data.projectId)
+    ? await readProject(userId, body.data.projectId)
     : null;
   if (body.data.projectId && !existing) {
     return NextResponse.json({ error: "Ce projet est introuvable." }, { status: 404 });
   }
   const project =
     existing ??
-    (await createProject(viewer.userId, body.data.message, emptyBrief()));
+    (await createProject(userId, body.data.message, emptyBrief()));
 
   const reply = await buildReply({
     brief: project.brief,
     message: body.data.message,
-    userId: viewer.userId,
+    userId: userId,
     action: body.data.action as MiaAction | undefined,
   });
   let blocks: MiaBlock[] = reply.blocks;
   if (reply.quote) {
-    const saved = await saveQuote(viewer.userId, project.id, reply.quote);
+    const saved = await saveQuote(userId, project.id, reply.quote);
     blocks = reply.blocks.map((block) =>
       block.type === "quote" ? { type: "quote", quote: saved } : block
     );
   }
-  await saveBrief(viewer.userId, project.id, reply.brief);
+  await saveBrief(userId, project.id, reply.brief);
   await appendMessage({
     projectId: project.id,
     role: "user",
@@ -90,13 +88,15 @@ export async function POST(request: NextRequest) {
     text: reply.text,
     blocks,
   });
-  const projects = (await listProjects(viewer.userId)).map((item) => ({
+  const projects = (await listProjects(userId)).map((item) => ({
     id: item.id,
     title: item.title,
     updatedAt: item.updatedAt,
   }));
-  return NextResponse.json(
+  const response = NextResponse.json(
     { projectId: project.id, message: mia, projects },
     { headers: { "Cache-Control": "no-store" } }
   );
+  rememberGuest(response, actor.setGuest);
+  return response;
 }

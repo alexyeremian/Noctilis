@@ -72,10 +72,6 @@ export function MiaStudio({ initialProjects }: { initialProjects: ProjectSummary
         projects?: ProjectSummary[];
         error?: string;
       };
-      if (response.status === 401) {
-        window.location.assign("/connexion?ensuite=%2Fmia");
-        return;
-      }
       if (!response.ok || !data.message || !data.projectId) {
         setError(data.error ?? "Mia n'a pas pu répondre.");
         setPending(false);
