@@ -1,55 +1,49 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
-import { issueGuest, miaActor, rememberGuest } from "@/lib/mia/guest";
-import { buildReply } from "@/lib/mia/reply";
+import { runMiaTurn } from "@/lib/mia/agent";
+import { guestCookieHeader, issueGuest, miaActor } from "@/lib/mia/guest";
+import { MiaModelError, publicModelError } from "@/lib/mia/llm";
+import { noteExplicitFacts } from "@/lib/mia/memory";
 import {
   appendMessage,
   createProject,
+  listMessages,
   listProjects,
+  logMiaAction,
   readProject,
   saveBrief,
   saveQuote,
 } from "@/lib/mia/store";
-import { emptyBrief, type MiaAction, type MiaBlock } from "@/lib/mia/types";
+import { emptyBrief, type MiaBlock, type MiaMessage } from "@/lib/mia/types";
 import { checkRateLimit, parseBoundedJson, takeScopedBudget } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const actionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("select_show"), slug: z.string().regex(/^[a-z0-9-]{1,80}$/) }),
-  z.object({ type: z.literal("quote_show"), slug: z.string().regex(/^[a-z0-9-]{1,80}$/) }),
-  z.object({ type: z.literal("compare") }),
-  z.object({ type: z.literal("places") }),
-]);
+export const maxDuration = 120;
 
 const bodySchema = z.object({
   message: z.string().trim().min(1).max(2000),
   projectId: z.string().uuid().optional(),
-  action: actionSchema.optional(),
 });
 
 export async function POST(request: NextRequest) {
   if (!assertSameOriginWrite(request)) {
-    return NextResponse.json({ error: "Requête refusée." }, { status: 403 });
+    return Response.json({ error: "Requête refusée." }, { status: 403 });
   }
-  const limit = checkRateLimit(request, "mia-chat");
+  const limit = checkRateLimit(request, "mia-chat", 40);
   if (!limit.allowed) {
-    return NextResponse.json(
+    return Response.json(
       { error: "Trop de messages. Réessayez dans un instant." },
       { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
     );
   }
   const actor = await miaActor(request);
   const parsed = await parseBoundedJson(request);
-  if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  }
+  if (!parsed.ok) return Response.json({ error: parsed.error }, { status: parsed.status });
   const body = bodySchema.safeParse(parsed.data);
-  if (!body.success) {
-    return NextResponse.json({ error: "Message illisible." }, { status: 400 });
-  }
+  if (!body.success) return Response.json({ error: "Message illisible." }, { status: 400 });
+
   let userId = actor.userId;
   let setGuest = actor.setGuest;
   if (!userId) {
@@ -59,7 +53,7 @@ export async function POST(request: NextRequest) {
       [{ key: "mia-guest:all", max: 40, windowMs: 60 * 60 * 1000 }]
     );
     if (!allowed) {
-      return NextResponse.json(
+      return Response.json(
         { error: "Trop de messages. Réessayez dans un instant." },
         { status: 429, headers: { "Retry-After": "3600" } }
       );
@@ -69,51 +63,70 @@ export async function POST(request: NextRequest) {
     setGuest = issued.setGuest;
   }
 
-  const existing = body.data.projectId
-    ? await readProject(userId, body.data.projectId)
-    : null;
+  const existing = body.data.projectId ? await readProject(userId, body.data.projectId) : null;
   if (body.data.projectId && !existing) {
-    return NextResponse.json({ error: "Ce projet est introuvable." }, { status: 404 });
+    return Response.json({ error: "Ce projet est introuvable." }, { status: 404 });
   }
-  const project =
-    existing ??
-    (await createProject(userId, body.data.message, emptyBrief()));
+  const project = existing ?? (await createProject(userId, body.data.message, emptyBrief()));
+  const history = await listMessages(userId, project.id);
+  await appendMessage({ projectId: project.id, role: "user", text: body.data.message, blocks: [] });
 
-  const reply = await buildReply({
-    brief: project.brief,
-    message: body.data.message,
-    userId: userId,
-    action: body.data.action as MiaAction | undefined,
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event: string, data: unknown) => {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      try {
+        const projects = await projectList(userId);
+        send("meta", { projectId: project.id, projects });
+        const result = await runMiaTurn({
+          brief: project.brief,
+          history: history.map((item) => ({ role: item.role, text: item.text, blocks: item.blocks })),
+          message: body.data.message,
+          signal: request.signal,
+          onDelta: (text) => send("delta", { text }),
+          onBlock: (block) => send("block", { block }),
+          onAction: async (tool, ok) => {
+            await logMiaAction(project.id, tool, ok).catch(() => undefined);
+          },
+        });
+        let blocks: MiaBlock[] = result.blocks;
+        if (result.quote) {
+          const saved = await saveQuote(userId, project.id, result.quote);
+          blocks = result.blocks.map((block) => (block.type === "quote" ? { type: "quote", quote: saved } : block));
+        }
+        await saveBrief(userId, project.id, result.brief);
+        const mia: MiaMessage = await appendMessage({
+          projectId: project.id,
+          role: "mia",
+          text: result.text,
+          blocks,
+        });
+        send("done", { message: mia, projects: await projectList(userId) });
+      } catch (error) {
+        console.error(error instanceof MiaModelError ? `mia_model_${error.code}` : "mia_turn_failed");
+        await saveBrief(userId, project.id, noteExplicitFacts(project.brief, body.data.message)).catch(() => undefined);
+        send("error", { error: publicModelError(error) });
+      } finally {
+        controller.close();
+      }
+    },
   });
-  let blocks: MiaBlock[] = reply.blocks;
-  if (reply.quote) {
-    const saved = await saveQuote(userId, project.id, reply.quote);
-    blocks = reply.blocks.map((block) =>
-      block.type === "quote" ? { type: "quote", quote: saved } : block
-    );
-  }
-  await saveBrief(userId, project.id, reply.brief);
-  await appendMessage({
-    projectId: project.id,
-    role: "user",
-    text: body.data.message,
-    blocks: [],
+
+  const headers = new Headers({
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Accel-Buffering": "no",
   });
-  const mia = await appendMessage({
-    projectId: project.id,
-    role: "mia",
-    text: reply.text,
-    blocks,
-  });
-  const projects = (await listProjects(userId)).map((item) => ({
+  if (setGuest) headers.append("Set-Cookie", guestCookieHeader(setGuest));
+  return new Response(stream, { headers });
+}
+
+async function projectList(userId: string) {
+  return (await listProjects(userId)).map((item) => ({
     id: item.id,
     title: item.title,
     updatedAt: item.updatedAt,
   }));
-  const response = NextResponse.json(
-    { projectId: project.id, message: mia, projects },
-    { headers: { "Cache-Control": "no-store" } }
-  );
-  rememberGuest(response, setGuest);
-  return response;
 }

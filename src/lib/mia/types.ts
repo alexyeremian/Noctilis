@@ -19,6 +19,10 @@ export type MiaBrief = {
   deferred: IntakeSlot[];
   /** Spectacles déjà écartés dans la conversation. */
   dismissed: string[];
+  /** Mémoire longue : décisions et zones encore ouvertes, isolées dans ce projet. */
+  summary: string;
+  decisions: string[];
+  unknowns: string[];
 };
 
 export type MiaAction =
@@ -158,7 +162,10 @@ export function emptyBrief(): MiaBrief {
     constraints: [],
     selectedShowSlug: null,
     options: [],
-    deferred: [],
-    dismissed: [],
-  };
+      deferred: [],
+      dismissed: [],
+      summary: "",
+      decisions: [],
+      unknowns: [],
+    };
 }

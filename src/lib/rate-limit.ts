@@ -20,7 +20,8 @@ function getClientKey(request: NextRequest, scope: string): string {
 
 export function checkRateLimit(
   request: NextRequest,
-  scope: string
+  scope: string,
+  max = MAX_REQUESTS_PER_WINDOW
 ): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const key = getClientKey(request, scope);
@@ -33,7 +34,7 @@ export function checkRateLimit(
     (ts) => now - ts < WINDOW_MS
   );
 
-  if (timestamps.length >= MAX_REQUESTS_PER_WINDOW) {
+  if (timestamps.length >= max) {
     const oldest = timestamps[0] ?? now;
     const retryAfterSec = Math.max(
       1,
