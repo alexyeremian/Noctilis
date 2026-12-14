@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { beginPasswordSignup, openLocalPasswordAccount, readProfile } from "@/lib/auth/accounts";
-import { setNextCookie, setSessionCookie } from "@/lib/auth/cookies";
+import { beginPasswordSignup } from "@/lib/auth/accounts";
+import { setNextCookie } from "@/lib/auth/cookies";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
-import { landingFor, sanitizeNext } from "@/lib/auth/doors";
+import { sanitizeNext } from "@/lib/auth/doors";
 import {
   sendExistingAccountNotice,
   sendVerificationLink,
@@ -66,41 +66,7 @@ export async function POST(request: NextRequest) {
   const sent = verificationMailReady();
   const email = body.data.email.toLowerCase();
   if (!sent) {
-    try {
-      const session = await openLocalPasswordAccount({
-        email,
-        passwordHash: await hashPassword(body.data.password),
-        role: body.data.role,
-      });
-      const dest = "/bienvenue";
-      const response = NextResponse.json(
-        { ok: true, redirect: dest },
-        { headers: { "Cache-Control": "no-store" } }
-      );
-      if (session) {
-        const profile = await readProfile(session.userId);
-        const nextDest = profile?.onboarded
-          ? landingFor(profile.role, body.data.ensuite)
-          : "/bienvenue";
-        const created = NextResponse.json(
-          { ok: true, redirect: nextDest },
-          { headers: { "Cache-Control": "no-store" } }
-        );
-        setSessionCookie(created, session.token);
-        if (!profile?.onboarded) {
-          const next = sanitizeNext(body.data.ensuite);
-          if (next) setNextCookie(created, next);
-        }
-        return created;
-      }
-      return response;
-    } catch {
-      console.error("signup_failed");
-      return NextResponse.json(
-        { error: "Impossible de créer l'accès pour le moment." },
-        { status: 500, headers: { "Cache-Control": "no-store" } }
-      );
-    }
+    return pendingResponse(false);
   }
   const maySend =
     takeScopedBudget(

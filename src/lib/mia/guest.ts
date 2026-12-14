@@ -1,38 +1,48 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
-import { sql } from "@/lib/db";
+import { withTransaction, sql } from "@/lib/db";
 
 export const MIA_GUEST_COOKIE = "noctilis_mia_guest";
 
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TOKEN = /^[A-Za-z0-9_-]{43,80}$/;
 
 function guestEmail(userId: string): string {
   return `invite-${userId}@mia.noctilis.local`;
 }
 
-/** Compte connecté, ou visiteur déjà émis. Ne crée aucune ligne. */
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** Compte connecté, ou visiteur dont le jeton a été émis ici. Ne crée aucune ligne. */
 export async function miaActor(
   request: NextRequest
 ): Promise<{ userId: string | null; setGuest: string | null }> {
   const session = await getSession();
   if (session) return { userId: session.userId, setGuest: null };
-  const current = request.cookies.get(MIA_GUEST_COOKIE)?.value ?? "";
-  if (!UUID.test(current)) return { userId: null, setGuest: null };
-  const rows = await sql<{ id: string }>(
-    `SELECT id FROM users WHERE id = $1 AND email = $2`,
-    [current, guestEmail(current)]
+  const token = request.cookies.get(MIA_GUEST_COOKIE)?.value ?? "";
+  if (!TOKEN.test(token)) return { userId: null, setGuest: null };
+  const rows = await sql<{ user_id: string }>(
+    `SELECT user_id FROM mia_guest_tokens WHERE token_hash = $1 AND expires_at > NOW()`,
+    [hashToken(token)]
   );
-  if (!rows[0]) return { userId: null, setGuest: null };
-  return { userId: current, setGuest: null };
+  return { userId: rows[0]?.user_id ?? null, setGuest: null };
 }
 
-/** Nouveau visiteur, uniquement après le quota d'appels. */
+/** Nouveau visiteur. À n'appeler qu'après le quota, et seulement pour une conversation valide. */
 export async function issueGuest(): Promise<{ userId: string; setGuest: string }> {
   const userId = randomUUID();
-  await sql(`INSERT INTO users (id, email) VALUES ($1, $2)`, [userId, guestEmail(userId)]);
-  return { userId, setGuest: userId };
+  const token = randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  await withTransaction(async (query) => {
+    await query(`INSERT INTO users (id, email) VALUES ($1, $2)`, [userId, guestEmail(userId)]);
+    await query(
+      `INSERT INTO mia_guest_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
+      [hashToken(token), userId, expires]
+    );
+  });
+  return { userId, setGuest: token };
 }
 
 export function rememberGuest(response: NextResponse, token: string | null) {

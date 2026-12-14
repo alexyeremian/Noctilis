@@ -51,7 +51,7 @@ export async function buildReply(input: {
 
   if (turn === "hello" && !hasSubstance(brief)) {
     blocks.push({ type: "suggestions", items: suggestionsFor("occasion", brief) });
-    const text = await polishText(helloText(), input.userId);
+    const text = await polishText(helloText());
     return { brief, text, blocks, quote: null };
   }
 
@@ -68,8 +68,7 @@ export async function buildReply(input: {
   if (stillListening && slot) {
     blocks.push({ type: "suggestions", items: suggestionsFor(question ?? "", brief) });
     const text = await polishText(
-      listenText({ previous, brief, message: input.message, slot, turn }),
-      input.userId
+      listenText({ previous, brief, message: input.message, slot, turn })
     );
     return { brief, text, blocks, quote: null };
   }
@@ -97,8 +96,7 @@ export async function buildReply(input: {
         show: current ? speakOf(current, brief) : null,
         slot,
         turn,
-      }),
-      input.userId
+      })
     );
     return { brief, text, blocks, quote: null };
   }
@@ -176,7 +174,7 @@ export async function buildReply(input: {
       ? proposeText({ previous, brief, show: spoken, slot, repeated })
       : "";
   const tools = toolText(kinds, spoken);
-  const text = await polishText(proposal || tools || "Dites-moi ce que vous voulez ajuster, je réoriente la proposition.", input.userId);
+  const text = await polishText(proposal || tools || "Dites-moi ce que vous voulez ajuster, je réoriente la proposition.");
   return { brief, text, blocks, quote };
 }
 

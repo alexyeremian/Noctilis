@@ -147,35 +147,6 @@ export async function beginPasswordSignup(input: {
   return { deliver: "link", token };
 }
 
-/** Sans envoi d'e-mail : le compte n'est pas vérifié, l'adresse pourra être reprise par le lien. */
-export async function openLocalPasswordAccount(input: {
-  email: string;
-  passwordHash: string;
-  role: AccountRole;
-}): Promise<{ token: string; userId: string } | null> {
-  const existing = await findUserByEmail(input.email);
-  if (existing) return null;
-  const userId = randomUUID();
-  try {
-    const token = await withTransaction(async (query) => {
-      await query(
-        `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)`,
-        [userId, input.email, input.passwordHash]
-      );
-      await query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
-      await query(
-        `INSERT INTO profiles (id, email, role) VALUES ($1, $2, $3)`,
-        [userId, input.email, input.role]
-      );
-      return insertSession(query, userId);
-    });
-    return { token, userId };
-  } catch (error) {
-    if (isUniqueViolation(error)) return null;
-    throw error;
-  }
-}
-
 export async function pendingSignupOpen(raw: string): Promise<boolean> {
   if (!raw || raw.length < 20 || raw.length > 200) return false;
   const rows = await sql<{ email: string }>(
@@ -249,8 +220,8 @@ export async function authenticatePassword(
   password: string
 ): Promise<{ token: string; userId: string } | { error: "invalid" }> {
   const user = await findUserByEmail(email);
-  if (!user?.password_hash) {
-    await verifyPassword(password, null);
+  if (!user?.password_hash || !user.email_verified_at) {
+    await verifyPassword(password, user?.password_hash ?? null);
     return { error: "invalid" };
   }
   const ok = await verifyPassword(password, user.password_hash);

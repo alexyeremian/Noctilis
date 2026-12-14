@@ -76,8 +76,10 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const orgJsonLd = buildOrganizationJsonLd();
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
   const viewer = await getSession();
-  const pathname = (await headers()).get("x-noctilis-path") ?? "";
+  const pathname = requestHeaders.get("x-noctilis-path") ?? "";
   if (pathname !== "" && !viewer && !isPublicPath(pathname)) {
     const next = sanitizeNext(pathname);
     redirect(next ? `/connexion?ensuite=${encodeURIComponent(next)}` : "/connexion");
@@ -96,6 +98,7 @@ export default async function RootLayout({
       <body className="min-h-screen bg-[#05060a] text-slate-100 antialiased selection:bg-violet-500/35 selection:text-white">
         <script
           type="application/ld+json"
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(orgJsonLd).replace(/</g, "\\u003c"),
           }}

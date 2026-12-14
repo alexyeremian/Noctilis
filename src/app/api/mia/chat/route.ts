@@ -42,6 +42,14 @@ export async function POST(request: NextRequest) {
     );
   }
   const actor = await miaActor(request);
+  const parsed = await parseBoundedJson(request);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const body = bodySchema.safeParse(parsed.data);
+  if (!body.success) {
+    return NextResponse.json({ error: "Message illisible." }, { status: 400 });
+  }
   let userId = actor.userId;
   let setGuest = actor.setGuest;
   if (!userId) {
@@ -59,14 +67,6 @@ export async function POST(request: NextRequest) {
     const issued = await issueGuest();
     userId = issued.userId;
     setGuest = issued.setGuest;
-  }
-  const parsed = await parseBoundedJson(request);
-  if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  }
-  const body = bodySchema.safeParse(parsed.data);
-  if (!body.success) {
-    return NextResponse.json({ error: "Message illisible." }, { status: 400 });
   }
 
   const existing = body.data.projectId
