@@ -164,7 +164,15 @@ function toProject(row: {
   return {
     id: row.id,
     title: row.title,
-    brief: { ...emptyBrief(), ...brief, categories: brief.categories ?? [], constraints: brief.constraints ?? [], options: brief.options ?? [] },
+    brief: {
+      ...emptyBrief(),
+      ...brief,
+      categories: brief.categories ?? [],
+      constraints: brief.constraints ?? [],
+      options: brief.options ?? [],
+      deferred: brief.deferred ?? [],
+      dismissed: brief.dismissed ?? [],
+    },
     updatedAt: String(row.updated_at),
   };
 }

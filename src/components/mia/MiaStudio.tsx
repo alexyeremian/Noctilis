@@ -7,7 +7,7 @@ import type { MiaMessage, ProjectSummary, QuoteModel } from "@/lib/mia/types";
 const WELCOME: MiaMessage = {
   id: "welcome",
   role: "mia",
-  text: "Bonjour, je suis Mia. Je m'occupe de votre événement : je vous pose quelques questions, je retiens vos réponses, puis je vous propose la prestation du catalogue qui vous correspond le mieux. Pour commencer, quelle est l'occasion ?",
+  text: "Bonjour. Je suis Mia. Racontez-moi votre événement comme vous le diriez à quelqu'un : l'occasion, l'endroit, ce que vous voulez que les gens ressentent. Je vous réponds, et je ne vous propose un spectacle que lorsque j'ai de quoi le choisir juste.",
   blocks: [
     {
       type: "suggestions",
@@ -147,7 +147,7 @@ export function MiaStudio({ initialProjects }: { initialProjects: ProjectSummary
               ) : null}
             </article>
           ))}
-          {pending ? <p className="text-sm text-slate-400">Mia consulte le catalogue…</p> : null}
+          {pending ? <p className="text-sm text-slate-400">Mia écrit…</p> : null}
           {error ? <p className="text-sm text-sky-200">{error}</p> : null}
         </div>
         <form
@@ -173,7 +173,7 @@ export function MiaStudio({ initialProjects }: { initialProjects: ProjectSummary
                   }
                 }}
                 rows={2}
-                placeholder="Décrivez l'événement"
+                placeholder="Écrivez à Mia"
                 className="input-dark w-full resize-none rounded-3xl px-4 py-3 text-base"
               />
             </label>

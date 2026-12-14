@@ -125,63 +125,89 @@ export async function beginPasswordSignup(input: {
   email: string;
   passwordHash: string;
   role: AccountRole;
-}): Promise<{ deliver: "link"; token: string } | { deliver: "notice" }> {
+}): Promise<{ deliver: "link"; token: string } | { deliver: "notice" } | { deliver: "silent" }> {
   const existing = await findUserByEmail(input.email);
   if (existing?.email_verified_at) return { deliver: "notice" };
 
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + VERIFY_MS).toISOString();
-  await sql(
+  const rows = await sql<{ email: string }>(
     `INSERT INTO pending_signups (email, role, password_hash, token_hash, expires_at)
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (email) DO UPDATE
        SET role = EXCLUDED.role,
            password_hash = EXCLUDED.password_hash,
            token_hash = EXCLUDED.token_hash,
-           expires_at = EXCLUDED.expires_at`,
+           expires_at = EXCLUDED.expires_at
+       WHERE pending_signups.expires_at <= NOW()
+     RETURNING email`,
     [input.email, input.role, input.passwordHash, hashToken(token), expires]
   );
+  if (!rows[0]) return { deliver: "silent" };
   return { deliver: "link", token };
 }
 
-export async function confirmEmailToken(
-  raw: string
-): Promise<{ token: string; userId: string } | null> {
-  if (!raw || raw.length < 20 || raw.length > 200) return null;
+export async function pendingSignupOpen(raw: string): Promise<boolean> {
+  if (!raw || raw.length < 20 || raw.length > 200) return false;
+  const rows = await sql<{ email: string }>(
+    `SELECT email FROM pending_signups WHERE token_hash = $1 AND expires_at > NOW()`,
+    [hashToken(raw)]
+  );
+  return Boolean(rows[0]);
+}
+
+/** Le mot de passe est celui choisi sur la page de confirmation, pas celui du formulaire d'inscription. */
+export async function completeSignupFromLink(input: {
+  rawToken: string;
+  passwordHash: string;
+}): Promise<{ token: string; userId: string } | null> {
+  if (!input.rawToken || input.rawToken.length < 20 || input.rawToken.length > 200) return null;
   const userId = randomUUID();
   try {
     return await withTransaction(async (query) => {
-      const pendingRows = await query<{
-        email: string;
-        role: string;
-        password_hash: string;
-      }>(
-        `DELETE FROM pending_signups
-         WHERE token_hash = $1 AND expires_at > NOW()
-         RETURNING email, role, password_hash`,
-        [hashToken(raw)]
+      const pendingRows = await query<{ email: string; role: string }>(
+        `SELECT email, role FROM pending_signups
+         WHERE token_hash = $1 AND expires_at > NOW()`,
+        [hashToken(input.rawToken)]
       );
       const pending = pendingRows[0];
-      if (!pending || (pending.role !== "consumer" && pending.role !== "provider")) {
-        return null;
-      }
-      const existing = await query<{ id: string }>(
-        `SELECT id FROM users WHERE email = $1`,
+      if (!pending || (pending.role !== "consumer" && pending.role !== "provider")) return null;
+      const existing = await query<{ id: string; email_verified_at: string | Date | null }>(
+        `SELECT id, email_verified_at FROM users WHERE email = $1`,
         [pending.email]
       );
-      if (existing[0]) return null;
-      await query(
-        `INSERT INTO users (id, email, password_hash, email_verified_at)
-         VALUES ($1, $2, $3, NOW())`,
-        [userId, pending.email, pending.password_hash]
-      );
-      await query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
-      await query(
-        `INSERT INTO profiles (id, email, role) VALUES ($1, $2, $3)`,
-        [userId, pending.email, pending.role]
-      );
-      const token = await insertSession(query, userId);
-      return { token, userId };
+      const current = existing[0];
+      if (current?.email_verified_at) {
+        await query(`DELETE FROM pending_signups WHERE email = $1`, [pending.email]);
+        return null;
+      }
+      let accountId: string = userId;
+      if (current) {
+        const updated = await query<{ id: string }>(
+          `UPDATE users
+           SET password_hash = $2, email_verified_at = NOW()
+           WHERE id = $1 AND email_verified_at IS NULL
+           RETURNING id`,
+          [current.id, input.passwordHash]
+        );
+        if (!updated[0]) return null;
+        accountId = current.id;
+        await query(`DELETE FROM sessions WHERE user_id = $1`, [accountId]);
+      } else {
+        await query(
+          `INSERT INTO users (id, email, password_hash, email_verified_at)
+           VALUES ($1, $2, $3, NOW())`,
+          [accountId, pending.email, input.passwordHash]
+        );
+        await query(`SELECT set_config('app.user_id', $1, true)`, [accountId]);
+        await query(
+          `INSERT INTO profiles (id, email, role) VALUES ($1, $2, $3)`,
+          [accountId, pending.email, pending.role]
+        );
+      }
+      await query(`DELETE FROM pending_signups WHERE email = $1`, [pending.email]);
+      const token = await insertSession(query, accountId);
+      return { token, userId: accountId };
     });
   } catch (error) {
     if (isUniqueViolation(error)) return null;
@@ -194,7 +220,7 @@ export async function authenticatePassword(
   password: string
 ): Promise<{ token: string; userId: string } | { error: "invalid" }> {
   const user = await findUserByEmail(email);
-  if (!user || !user.email_verified_at) {
+  if (!user?.password_hash || !user.email_verified_at) {
     await verifyPassword(password, user?.password_hash ?? null);
     return { error: "invalid" };
   }

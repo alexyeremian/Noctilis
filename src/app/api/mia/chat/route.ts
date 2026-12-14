@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
-import { miaActor, rememberGuest } from "@/lib/mia/guest";
+import { issueGuest, miaActor, rememberGuest } from "@/lib/mia/guest";
 import { buildReply } from "@/lib/mia/reply";
 import {
   appendMessage,
@@ -12,7 +12,7 @@ import {
   saveQuote,
 } from "@/lib/mia/store";
 import { emptyBrief, type MiaAction, type MiaBlock } from "@/lib/mia/types";
-import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
+import { checkRateLimit, parseBoundedJson, takeScopedBudget } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +34,6 @@ export async function POST(request: NextRequest) {
   if (!assertSameOriginWrite(request)) {
     return NextResponse.json({ error: "Requête refusée." }, { status: 403 });
   }
-  const actor = await miaActor(request);
-  const userId = actor.userId;
   const limit = checkRateLimit(request, "mia-chat");
   if (!limit.allowed) {
     return NextResponse.json(
@@ -43,6 +41,7 @@ export async function POST(request: NextRequest) {
       { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
     );
   }
+  const actor = await miaActor(request);
   const parsed = await parseBoundedJson(request);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: parsed.status });
@@ -50,6 +49,24 @@ export async function POST(request: NextRequest) {
   const body = bodySchema.safeParse(parsed.data);
   if (!body.success) {
     return NextResponse.json({ error: "Message illisible." }, { status: 400 });
+  }
+  let userId = actor.userId;
+  let setGuest = actor.setGuest;
+  if (!userId) {
+    const allowed = takeScopedBudget(
+      request,
+      [{ scope: "mia-guest", max: 6, windowMs: 60 * 60 * 1000 }],
+      [{ key: "mia-guest:all", max: 40, windowMs: 60 * 60 * 1000 }]
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Trop de messages. Réessayez dans un instant." },
+        { status: 429, headers: { "Retry-After": "3600" } }
+      );
+    }
+    const issued = await issueGuest();
+    userId = issued.userId;
+    setGuest = issued.setGuest;
   }
 
   const existing = body.data.projectId
@@ -97,6 +114,6 @@ export async function POST(request: NextRequest) {
     { projectId: project.id, message: mia, projects },
     { headers: { "Cache-Control": "no-store" } }
   );
-  rememberGuest(response, actor.setGuest);
+  rememberGuest(response, setGuest);
   return response;
 }

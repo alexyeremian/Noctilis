@@ -64,8 +64,8 @@ export function AuthScreen({
       if (data.checkEmail) {
         setMessage(
           data.sent
-            ? "Si cette adresse peut recevoir un message, le lien est parti. Ouvrez-le pour entrer."
-            : "Le lien de confirmation n'est pas envoyé pour le moment. Entrez avec Google."
+            ? "Si cette adresse peut recevoir un message, le lien est parti. Ouvrez-le et choisissez votre mot de passe."
+            : "Le message de confirmation n'est pas envoyé pour le moment, donc le compte n'est pas ouvert."
         );
         setPending(false);
         return;

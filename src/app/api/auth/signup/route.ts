@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { beginPasswordSignup, confirmEmailToken, readProfile } from "@/lib/auth/accounts";
-import { setNextCookie, setSessionCookie } from "@/lib/auth/cookies";
+import { beginPasswordSignup } from "@/lib/auth/accounts";
+import { setNextCookie } from "@/lib/auth/cookies";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
-import { landingFor, sanitizeNext } from "@/lib/auth/doors";
+import { sanitizeNext } from "@/lib/auth/doors";
 import {
   sendExistingAccountNotice,
   sendVerificationLink,
@@ -66,46 +66,7 @@ export async function POST(request: NextRequest) {
   const sent = verificationMailReady();
   const email = body.data.email.toLowerCase();
   if (!sent) {
-    try {
-      const pending = await beginPasswordSignup({
-        email,
-        passwordHash: await hashPassword(body.data.password),
-        role: body.data.role,
-      });
-      if (pending.deliver === "notice") {
-        return NextResponse.json(
-          { error: "Cette adresse a déjà un accès. Entrez avec le mot de passe." },
-          { status: 409, headers: { "Cache-Control": "no-store" } }
-        );
-      }
-      const session = await confirmEmailToken(pending.token);
-      if (!session) {
-        return NextResponse.json(
-          { error: "Impossible de créer l'accès pour le moment." },
-          { status: 500, headers: { "Cache-Control": "no-store" } }
-        );
-      }
-      const profile = await readProfile(session.userId);
-      const dest = profile?.onboarded
-        ? landingFor(profile.role, body.data.ensuite)
-        : "/bienvenue";
-      const response = NextResponse.json(
-        { ok: true, redirect: dest },
-        { headers: { "Cache-Control": "no-store" } }
-      );
-      setSessionCookie(response, session.token);
-      if (!profile?.onboarded) {
-        const next = sanitizeNext(body.data.ensuite);
-        if (next) setNextCookie(response, next);
-      }
-      return response;
-    } catch {
-      console.error("signup_failed");
-      return NextResponse.json(
-        { error: "Impossible de créer l'accès pour le moment." },
-        { status: 500, headers: { "Cache-Control": "no-store" } }
-      );
-    }
+    return pendingResponse(false);
   }
   const maySend =
     takeScopedBudget(
@@ -127,7 +88,7 @@ export async function POST(request: NextRequest) {
         if (pending.deliver === "link") {
           const link = `${publicOrigin(request)}/api/auth/verify?token=${encodeURIComponent(pending.token)}`;
           await sendVerificationLink(email, link);
-        } else {
+        } else if (pending.deliver === "notice") {
           await sendExistingAccountNotice(email);
         }
       } catch {

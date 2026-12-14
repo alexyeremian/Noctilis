@@ -11,13 +11,19 @@ export function showsForBrief(brief: MiaBrief): Show[] {
     return brief.categories.length > 0;
   });
   const ranked = [...pool].sort((left, right) => score(right, brief) - score(left, brief));
-  return ranked.slice(0, 3);
+  const open = ranked.filter((show) => !(brief.dismissed ?? []).includes(show.slug));
+  return (open.length > 0 ? open : ranked).slice(0, 3);
 }
 
 function score(show: Show, brief: MiaBrief): number {
   let value = 0;
   if (brief.budgetEur !== null && show.priceFromEur !== null) {
     value += show.priceFromEur <= brief.budgetEur ? 3 : -1;
+  }
+  if (brief.attendees !== null) {
+    if (brief.attendees >= show.audienceMin && brief.attendees <= show.audienceMax) value += 4;
+    else if (brief.attendees < show.audienceMin) value -= brief.attendees * 4 < show.audienceMin ? 8 : 3;
+    else value -= 4;
   }
   if (brief.eventLabel && show.eventTypeLabels.some((label) => overlaps(label, brief.eventLabel))) {
     value += 2;
@@ -117,7 +123,9 @@ export function bestShows(brief: MiaBrief): Show[] {
     brief.categories.length > 0
       ? SHOWS.filter((show) => brief.categories.includes(show.category))
       : SHOWS;
-  return [...pool].sort((left, right) => score(right, brief) - score(left, brief)).slice(0, 1);
+  const ranked = [...pool].sort((left, right) => score(right, brief) - score(left, brief));
+  const open = ranked.filter((show) => !(brief.dismissed ?? []).includes(show.slug));
+  return (open.length > 0 ? open : ranked).slice(0, 1);
 }
 
 export function chosenShow(brief: MiaBrief): Show | null {

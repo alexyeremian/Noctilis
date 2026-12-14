@@ -2,6 +2,8 @@ import type { CategorySlug } from "@/lib/types";
 
 export type MiaIntent = "discover" | "places" | "compare" | "quote" | "concepts" | "update";
 
+export type IntakeSlot = "event" | "effect" | "location" | "date" | "attendees" | "budget";
+
 export type MiaBrief = {
   eventLabel: string | null;
   dateLabel: string | null;
@@ -13,6 +15,10 @@ export type MiaBrief = {
   constraints: string[];
   selectedShowSlug: string | null;
   options: string[];
+  /** Sujets que la personne a laissés ouverts, pour ne pas reposer la même question. */
+  deferred: IntakeSlot[];
+  /** Spectacles déjà écartés dans la conversation. */
+  dismissed: string[];
 };
 
 export type MiaAction =
@@ -152,5 +158,7 @@ export function emptyBrief(): MiaBrief {
     constraints: [],
     selectedShowSlug: null,
     options: [],
+    deferred: [],
+    dismissed: [],
   };
 }

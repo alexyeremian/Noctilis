@@ -1,5 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -84,16 +85,20 @@ export default async function ShowDetailPage({ params }: ShowDetailPageProps) {
     { name: show.title, path: `/spectacles/${show.slug}` },
   ]);
 
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <div className="ambient-mesh relative pb-24">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(showJsonLd).replace(/</g, "\\u003c"),
         }}
       />
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, "\\u003c"),
         }}
