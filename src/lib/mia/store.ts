@@ -141,6 +141,33 @@ export async function readQuote(userId: string, quoteId: string): Promise<QuoteM
   return { ...quote, status: row.status };
 }
 
+export async function renameProject(userId: string, projectId: string, title: string): Promise<boolean> {
+  const rows = await sql<{ id: string }>(
+    `UPDATE mia_projects
+     SET title = $3, updated_at = NOW()
+     WHERE id = $1 AND user_id = $2
+     RETURNING id`,
+    [projectId, userId, title.slice(0, 80)]
+  );
+  return Boolean(rows[0]);
+}
+
+export async function deleteProject(userId: string, projectId: string): Promise<boolean> {
+  const rows = await sql<{ id: string }>(
+    `DELETE FROM mia_projects WHERE id = $1 AND user_id = $2 RETURNING id`,
+    [projectId, userId]
+  );
+  return Boolean(rows[0]);
+}
+
+export async function logMiaAction(projectId: string, tool: string, ok: boolean): Promise<void> {
+  const name = tool.slice(0, 64);
+  await sql(
+    `INSERT INTO mia_actions (id, project_id, tool_name, ok) VALUES ($1, $2, $3, $4)`,
+    [randomUUID(), projectId, name, ok]
+  );
+}
+
 export async function markQuoteRequested(userId: string, quoteId: string): Promise<QuoteModel | null> {
   const current = await readQuote(userId, quoteId);
   if (!current) return null;
@@ -172,6 +199,9 @@ function toProject(row: {
       options: brief.options ?? [],
       deferred: brief.deferred ?? [],
       dismissed: brief.dismissed ?? [],
+      summary: brief.summary ?? "",
+      decisions: brief.decisions ?? [],
+      unknowns: brief.unknowns ?? [],
     },
     updatedAt: String(row.updated_at),
   };

@@ -45,6 +45,11 @@ export async function issueGuest(): Promise<{ userId: string; setGuest: string }
   return { userId, setGuest: token };
 }
 
+export function guestCookieHeader(token: string): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${MIA_GUEST_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 30}${secure}`;
+}
+
 export function rememberGuest(response: NextResponse, token: string | null) {
   if (!token) return;
   response.cookies.set(MIA_GUEST_COOKIE, token, {

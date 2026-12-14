@@ -1,0 +1,285 @@
+import { runMiaTurn, runWithClient, type HistoryTurn } from "@/lib/mia/agent";
+import { parseCompletionStream, MiaModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
+import { noteExplicitFacts } from "@/lib/mia/memory";
+import { executeTool } from "@/lib/mia/tools";
+import { emptyBrief } from "@/lib/mia/types";
+import { getShowBySlug } from "@/data/shows";
+
+export async function runMiaScenarios(): Promise<string[]> {
+  const notes: string[] = [];
+  notes.push(await scenarioMemory());
+  notes.push(await scenarioBudgetCeiling());
+  notes.push(await scenarioConversation());
+  notes.push(await scenarioComplex());
+  notes.push(await scenarioAside());
+  notes.push(await scenarioResume());
+  notes.push(await scenarioNoAvailability());
+  notes.push(await scenarioNoInvention());
+  notes.push(await scenarioStream());
+  notes.push(await scenarioMissingModel());
+  return notes;
+}
+
+async function scenarioMemory(): Promise<string> {
+  let brief = emptyBrief();
+  brief = noteExplicitFacts(brief, "Bonjour, je voudrais organiser un événement pour mon entreprise.");
+  assert(brief.eventLabel === "événement d'entreprise", "l'événement d'entreprise n'est pas retenu");
+  brief = noteExplicitFacts(brief, "Ce serait pour environ 200 personnes.");
+  assert(brief.attendees === 200, "les 200 personnes ne sont pas retenues");
+  assert(brief.eventLabel === "événement d'entreprise", "l'événement a été oublié");
+  brief = noteExplicitFacts(brief, "Et plutôt un spectacle de drones.");
+  assert(brief.categories.includes("drone-shows"), "les drones ne sont pas retenus");
+  assert(brief.attendees === 200, "les 200 personnes ont été perdues");
+  return "mémoire : entreprise, 200 personnes, drones";
+}
+
+async function scenarioBudgetCeiling(): Promise<string> {
+  let brief = noteExplicitFacts(emptyBrief(), "Mon budget est de 10 000 €.");
+  assert(brief.budgetEur === 10000, "10 000 € non lu");
+  brief = noteExplicitFacts(brief, "Finalement, je ne peux dépasser 6 000 €.");
+  assert(brief.budgetEur === 6000, "le plafond 6 000 € n'a pas remplacé 10 000");
+  const search = await executeTool(
+    call("search_shows", { category: "drone-shows", maxBudgetEur: 6000, attendees: 200 }),
+    brief,
+    "budget 6000"
+  );
+  const payload = search.forModel as {
+    withinBudget: { priceFromEur: number | null }[];
+    aboveBudget: { priceFromEur: number | null }[];
+  };
+  assert(payload.withinBudget.every((item) => item.priceFromEur === null || item.priceFromEur <= 6000), "un spectacle trop cher est présenté comme adapté");
+  assert(payload.aboveBudget.length > 0, "les spectacles au-dessus du budget ont disparu");
+  const rejected = await executeTool(call("update_memory", { budgetEur: 99000 }), brief, "Finalement, je ne peux dépasser 6 000 €.");
+  assert((rejected.forModel as { rejected: string[] }).rejected.includes("budgetEur"), "un budget inventé a été accepté");
+  assert(rejected.brief.budgetEur === 6000, "le budget a été écrasé");
+  return "budget : 10 000 puis 6 000, rien au-dessus n'est vendu comme adapté";
+}
+
+async function scenarioConversation(): Promise<string> {
+  const prompts: string[] = [];
+  const client = scripted((turn) => {
+    prompts.push(systemOf(turn));
+    const last = lastUser(turn);
+    if (/spectaculaire/.test(last) && !hasTool(turn)) {
+      return tools([{ name: "draft_directions", arguments: {} }]);
+    }
+    if (hasTool(turn)) return text("Pour un effet spectaculaire, je partirais d'une direction du catalogue, pas d'une idée hors liste.");
+    return text("D'accord. Je garde ça et j'attends la suite.");
+  });
+  let brief = emptyBrief();
+  const history: HistoryTurn[] = [];
+  const steps = [
+    "Bonjour, je voudrais organiser un événement pour mon entreprise.",
+    "Ce serait pour environ 200 personnes.",
+    "J'aimerais quelque chose d'assez spectaculaire.",
+    "Et plutôt un spectacle de drones.",
+  ];
+  for (const message of steps) {
+    const result = await runWithClient({ brief, history, message }, client);
+    history.push({ role: "user", text: message });
+    history.push({ role: "mia", text: result.text, blocks: result.blocks });
+    brief = result.brief;
+  }
+  assert(brief.attendees === 200, "la conversation oublie les 200 personnes");
+  assert(brief.categories.includes("drone-shows"), "la conversation oublie les drones");
+  assert(prompts.at(-1)?.includes("200") === true, "le modèle ne reçoit pas les 200 personnes");
+  assert(/drone-shows/.test(prompts.at(-1) ?? ""), "le modèle ne reçoit pas la catégorie drones");
+  assert(history.some((item) => item.blocks?.some((block) => block.type === "concepts")), "aucune direction catalogue");
+  return "conversation : le fil tient jusqu'aux drones";
+}
+
+async function scenarioComplex(): Promise<string> {
+  const client = scripted((turn) => {
+    if (!hasTool(turn)) {
+      return tools([
+        { name: "lookup_place", arguments: { query: "Versailles" } },
+        { name: "search_shows", arguments: { category: "drone-shows", attendees: 300 } },
+        { name: "search_providers", arguments: { category: "drone-shows" } },
+      ]);
+    }
+    const joined = toolText(turn);
+    const slug = joined.match(/"slug":"([a-z0-9-]+)"/)?.[1];
+    if (slug && !joined.includes("compare_shows")) {
+      const second = slug === "constellation-imperiale" ? "essaim-de-cristal" : "constellation-imperiale";
+      return tools([
+        { name: "compare_shows", arguments: { slugs: [slug, second] } },
+        { name: "estimate_quote", arguments: { slug } },
+      ]);
+    }
+    return text("Le repère est géocodé, ce n'est pas une autorisation. L'estimation reprend le prix d'appel, et la disponibilité n'est pas connue.");
+  });
+  const message = "Trouve-moi un endroit original à proximité de Versailles pour organiser un spectacle de drones, compare les prestataires et prépare-moi un devis.";
+  const result = await runWithClient({ brief: emptyBrief(), history: [], message }, client);
+  const place = result.blocks.find((block) => block.type === "places");
+  const quote = result.blocks.find((block) => block.type === "quote");
+  const comparison = result.blocks.find((block) => block.type === "comparison");
+  assert(place?.type === "places", "aucun lieu");
+  if (place?.type === "places") {
+    const said = `${place.place.detail} ${place.place.regulatory}`;
+    assert(/autoris|instruite|vérifier/i.test(said), "le lieu ne dit pas ce qui reste à vérifier");
+    assert(!/est autorisé|site validé|techniquement exploitable/i.test(said), "le lieu est présenté comme autorisé");
+  }
+  assert(comparison?.type === "comparison", "pas de comparaison");
+  assert(quote?.type === "quote", "pas d'estimation");
+  if (quote?.type === "quote") {
+    const show = getShowBySlug(quote.quote.showSlug);
+    assert(show?.priceFromEur === quote.quote.htEur, "le montant ne vient pas du catalogue");
+    assert(quote.quote.status === "estimation", "l'estimation est présentée comme un devis ferme");
+    assert(quote.quote.kind === "estimation", "mauvais type de document");
+  }
+  assert(result.brief.location === "Versailles", "Versailles n'est pas en mémoire");
+  assert(result.brief.categories.includes("drone-shows"), "les drones ne sont pas en mémoire");
+  return "demande composée : lieu, comparaison, estimation catalogue";
+}
+
+async function scenarioAside(): Promise<string> {
+  const client = scripted(() =>
+    text("Un drone show s'écrit dans le ciel. Un mapping se projette sur un bâtiment, si son propriétaire est d'accord. Je ne lance aucune demande.")
+  );
+  const result = await runWithClient({
+    brief: emptyBrief(),
+    history: [],
+    message: "Quelle est la différence entre un spectacle de drones et un mapping vidéo ?",
+  }, client);
+  assert(!result.blocks.some((block) => block.type === "quote"), "une question a déclenché une estimation");
+  assert(!/réservation est faite|devis a été envoyé/i.test(result.text), "une action inexistante est annoncée");
+  return "hors parcours : réponse sans réservation";
+}
+
+async function scenarioResume(): Promise<string> {
+  const brief = noteExplicitFacts(emptyBrief(), "Anniversaire d'entreprise à Lyon pour 400 personnes.");
+  const history: HistoryTurn[] = [
+    { role: "user", text: "Anniversaire d'entreprise à Lyon pour 400 personnes, plutôt spectaculaire.", blocks: [] },
+    { role: "mia", text: "Je retiens Lyon et 400 personnes.", blocks: [] },
+  ];
+  let seen = "";
+  const client: ModelClient = async (turn) => {
+    seen = turn.messages.map((item) => ("content" in item ? item.content ?? "" : "")).join("\n");
+    return text("On reprend l'anniversaire à Lyon, pour 400 personnes.");
+  };
+  const result = await runWithClient({ brief, history, message: "Reprenons le projet dont on parlait hier." }, client);
+  assert(seen.includes("Lyon"), "Lyon n'est pas redonné au modèle");
+  assert(seen.includes("400"), "les 400 personnes ne sont pas redonnées au modèle");
+  assert(result.brief.location === "Lyon", "le lieu n'est plus dans le projet");
+  assert(result.brief.attendees === 400, "le public n'est plus dans le projet");
+  return "reprise : Lyon et 400 personnes sont encore là";
+}
+
+async function scenarioNoAvailability(): Promise<string> {
+  const brief = { ...emptyBrief(), selectedShowSlug: "constellation-imperiale", categories: ["drone-shows" as const] };
+  const client = scripted((turn) => {
+    if (!hasTool(turn)) return tools([{ name: "inspect_show", arguments: { slug: "constellation-imperiale" } }]);
+    const payload = toolText(turn);
+    assert(/"known":false/.test(payload), "la disponibilité est marquée connue");
+    assert(/Aucun calendrier prestataire/.test(payload), "l'absence de calendrier n'est pas dite");
+    return text("La disponibilité du 15 août n'est pas connue. Je peux la faire vérifier auprès de l'atelier, sans l'affirmer.");
+  });
+  const result = await runWithClient({
+    brief,
+    history: [],
+    message: "Est-ce que ce prestataire est disponible le 15 août ?",
+  }, client);
+  assert(/pas connue/.test(result.text), "la réponse invente une disponibilité");
+  assert(!result.blocks.some((block) => block.type === "quote"), "une question de date crée une estimation");
+  return "disponibilité : rien n'est affirmé";
+}
+
+async function scenarioNoInvention(): Promise<string> {
+  const missing = await executeTool(call("estimate_quote", { slug: "spectacle-invente" }), emptyBrief(), "");
+  assert(missing.ok === false, "un spectacle inventé a une estimation");
+  assert(missing.quote === null, "un devis a été créé pour un spectacle absent");
+  const client = scripted((turn) => {
+    if (!hasTool(turn)) return tools([{ name: "estimate_quote", arguments: { slug: "spectacle-invente" } }]);
+    return text("Ce nom n'est pas au catalogue, donc je ne prépare pas d'estimation.");
+  });
+  const result = await runWithClient({ brief: emptyBrief(), history: [], message: "Fais un devis pour Spectacle Inventé." }, client);
+  assert(result.quote === null, "l'agent annonce une estimation qui n'existe pas");
+  return "invention : un spectacle absent ne produit pas de devis";
+}
+
+async function scenarioStream(): Promise<string> {
+  const parts = [
+    'data: {"choices":[{"delta":{"content":"Bon"}}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"search_shows","arguments":"{\\"cate"}}]}}]}\n',
+    'data: {"choices":[{"delta":{"content":"jour","tool_calls":[{"index":0,"function":{"arguments":"gory\\":\\"drone-shows\\"}"}}]}}]}\n\ndata: [DONE]\n',
+  ];
+  const received: string[] = [];
+  const parsed = await parseCompletionStream(streamFrom(parts), (piece) => received.push(piece));
+  assert(parsed.text === "Bonjour", `texte streamé inattendu : ${parsed.text}`);
+  assert(received.join("") === "Bonjour", "les deltas ne reconstruisent pas le texte");
+  assert(parsed.toolCalls[0]?.function.name === "search_shows", "l'appel d'outil n'est pas reconstitué");
+  assert(parsed.toolCalls[0]?.function.arguments.includes("drone-shows"), "les arguments d'outil sont coupés");
+  return "flux : les tokens et l'appel d'outil sont reconstitués";
+}
+
+async function scenarioMissingModel(): Promise<string> {
+  const saved = process.env.XAI_API_KEY;
+  delete process.env.XAI_API_KEY;
+  try {
+    await runMiaTurn({ brief: emptyBrief(), history: [], message: "Bonjour" });
+    throw new Error("une réponse a été produite sans modèle");
+  } catch (error) {
+    assert(error instanceof MiaModelError && error.code === "missing_key", "l'absence de clé n'est pas signalée");
+  } finally {
+    if (saved) process.env.XAI_API_KEY = saved;
+  }
+  return "modèle absent : aucune réponse inventée";
+}
+
+function call(name: string, args: unknown) {
+  return { id: "t", type: "function" as const, function: { name, arguments: JSON.stringify(args) } };
+}
+
+function scripted(reply: (turn: { messages: LlmMessage[] }) => ModelResult): ModelClient {
+  return async (turn) => reply(turn);
+}
+
+function text(content: string): ModelResult {
+  return { text: content, toolCalls: [] };
+}
+
+function tools(items: { name: string; arguments: unknown }[]): ModelResult {
+  return {
+    text: "",
+    toolCalls: items.map((item, index) => ({
+      id: `c${index}`,
+      type: "function" as const,
+      function: { name: item.name, arguments: JSON.stringify(item.arguments) },
+    })),
+  };
+}
+
+function systemOf(turn: { messages: LlmMessage[] }): string {
+  const first = turn.messages[0];
+  return first && first.role === "system" ? first.content : "";
+}
+
+function lastUser(turn: { messages: LlmMessage[] }): string {
+  const found = [...turn.messages].reverse().find((item) => item.role === "user");
+  return found && found.role === "user" ? found.content : "";
+}
+
+function hasTool(turn: { messages: LlmMessage[] }): boolean {
+  return turn.messages.some((item) => item.role === "tool");
+}
+
+function toolText(turn: { messages: LlmMessage[] }): string {
+  return turn.messages
+    .filter((item) => item.role === "tool")
+    .map((item) => (item.role === "tool" ? item.content : ""))
+    .join("\n");
+}
+
+function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(part));
+      controller.close();
+    },
+  });
+}
+
+function assert(condition: boolean, message: string) {
+  if (!condition) throw new Error(message);
+}
