@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth/session";
 const LINKS = [
   { href: "/mia", label: "Mia" },
   { href: "/spectacles", label: "Spectacles" },
+  { href: "/annuaire", label: "Annuaire" },
   { href: "/proposer", label: "Proposer" },
   { href: "/reserver", label: "Réserver" },
   { href: "/entreprises", label: "Entreprises" },
