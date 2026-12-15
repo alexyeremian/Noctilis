@@ -3,7 +3,8 @@ import { parseCompletionStream, MiaModelError, type LlmMessage, type ModelClient
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import { executeTool } from "@/lib/mia/tools";
 import { emptyBrief } from "@/lib/mia/types";
-import { getShowBySlug } from "@/data/shows";
+import { getShowBySlug, SHOWS } from "@/data/shows";
+import { applyDeckOps, changedSections, parseDeckCommand, resolveDeck } from "@/lib/mia/deck";
 
 export async function runMiaScenarios(): Promise<string[]> {
   const notes: string[] = [];
@@ -17,6 +18,9 @@ export async function runMiaScenarios(): Promise<string[]> {
   notes.push(await scenarioNoInvention());
   notes.push(await scenarioStream());
   notes.push(await scenarioMissingModel());
+  notes.push(await scenarioDeckTruth());
+  notes.push(await scenarioDeckEdits());
+  notes.push(await scenarioDeckByModel());
   return notes;
 }
 
@@ -278,6 +282,74 @@ function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
       controller.close();
     },
   });
+}
+
+async function scenarioDeckTruth(): Promise<string> {
+  const brief = noteExplicitFacts(emptyBrief(), "Un mariage pour 200 personnes, budget 30 000 €.");
+  const { deck } = applyDeckOps(null, brief, [{ op: "compose" }]);
+  const view = resolveDeck(deck, brief);
+  const budget = view.sections.find((section) => section.id === "budget");
+  if (budget?.id !== "budget") throw new Error("la section budget manque");
+  for (const line of budget.lines) {
+    const show = SHOWS.find((item) => item.title === line.label);
+    assert(Boolean(show), `spectacle hors catalogue : ${line.label}`);
+    assert(line.amountEur === (show?.priceFromEur ?? null), `prix inventé pour ${line.label}`);
+  }
+  const known = budget.lines.reduce((sum, line) => sum + (line.amountEur ?? 0), 0);
+  assert(budget.knownTotalEur === known, "le total connu ne correspond pas aux lignes");
+  const withQuote = applyDeckOps(deck, brief, [{ op: "add_show", slug: "eclipse-pyrotechnique" }]).deck;
+  const quoted = resolveDeck(withQuote, brief).sections.find((section) => section.id === "budget");
+  assert(quoted?.id === "budget" && quoted.unknownCount >= 1, "un spectacle sur devis a reçu un montant");
+  return "présentation : chaque prix vient du catalogue, « sur devis » reste inconnu";
+}
+
+async function scenarioDeckEdits(): Promise<string> {
+  const brief = emptyBrief();
+  const first = applyDeckOps(null, brief, [{ op: "compose" }]).deck;
+  const before = resolveDeck(first, brief);
+  const cheaper = applyDeckOps(first, brief, parseDeckCommand("Fais une version moins chère") ?? []).deck;
+  for (const [index, slug] of first.showSlugs.entries()) {
+    const was = getShowBySlug(slug)?.priceFromEur ?? null;
+    const now = getShowBySlug(cheaper.showSlugs[index] ?? slug)?.priceFromEur ?? null;
+    assert(was === null || now === null || now <= was, "la version moins chère coûte plus");
+  }
+  const palette = applyDeckOps(first, brief, parseDeckCommand("change les couleurs") ?? []).deck;
+  const changed = changedSections(before, resolveDeck(palette, brief));
+  assert(changed.length === 1 && changed[0] === "direction", `changer les couleurs a touché ${changed.join(", ")}`);
+  const laser = applyDeckOps(first, brief, parseDeckCommand("ajoute un laser") ?? []).deck;
+  assert(laser.showSlugs.some((slug) => getShowBySlug(slug)?.category === "laser-shows"), "le laser n'a pas été ajouté");
+  const futur = parseDeckCommand("plus futuriste");
+  assert(futur?.[0]?.op === "set_style", "« plus futuriste » non reconnu");
+  assert(parseDeckCommand("bonjour, comment ça va ?") === null, "une phrase ordinaire a été prise pour une commande");
+  return "studio : moins cher, couleurs, laser et style modifient seulement ce qu'il faut";
+}
+
+async function scenarioDeckByModel(): Promise<string> {
+  const events: string[][] = [];
+  const brief = emptyBrief();
+  const start = applyDeckOps(null, brief, [{ op: "compose" }]).deck;
+  const client = scripted((turn) => {
+    if (!hasTool(turn)) {
+      assert(systemOf(turn).includes("Présentation Mia Studio : v1"), "le modèle ne voit pas la présentation");
+      return tools([{ name: "edit_presentation", arguments: { ops: [{ op: "set_style", style: "futuriste" }, { op: "add_effect", effect: "lasers" }] } }]);
+    }
+    return text("C'est plus futuriste, avec un laser du catalogue.");
+  });
+  const result = await runWithClient(
+    {
+      brief,
+      deck: start,
+      history: [],
+      message: "Rends-la plus futuriste et ajoute un laser",
+      onDeck: (deck, current) => events.push(changedSections(resolveDeck(start, brief), resolveDeck(deck, current))),
+    },
+    client
+  );
+  assert(result.deckChanged && result.deck?.style === "futuriste", "le style n'a pas changé");
+  assert(events.length === 1 && events[0].includes("shows") && events[0].includes("direction"), "les sections modifiées sont fausses");
+  const html = await executeTool(call("edit_presentation", { ops: [{ op: "inject", html: "<script>" }] }), brief, "", start);
+  assert(!html.ok && !html.deck, "une opération inconnue a été acceptée");
+  return "modèle : edit_presentation applique des opérations validées, refuse le reste";
 }
 
 function assert(condition: boolean, message: string) {

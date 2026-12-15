@@ -3,6 +3,7 @@ import { listBookedDatesForShow } from "@/lib/db";
 import { providersFor, toShowCard } from "@/lib/mia/catalog";
 import { compareShows } from "@/lib/mia/compare";
 import { buildConcepts } from "@/lib/mia/concepts";
+import { applyDeckOps, DECK_EFFECTS, DECK_STYLES, deckOpsSchema, PALETTES, type MiaDeck } from "@/lib/mia/deck";
 import { applyMemoryPatch, type MemoryPatch } from "@/lib/mia/memory";
 import { describePlace } from "@/lib/mia/places";
 import { buildEstimate } from "@/lib/mia/quotes";
@@ -175,6 +176,57 @@ export const MIA_TOOLS: LlmTool[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "edit_presentation",
+      description:
+        "Crée ou modifie la présentation de Mia Studio avec des opérations validées. compose la construit depuis le catalogue. Les spectacles ajoutés viennent du catalogue ; un prix « sur devis » reste inconnu. N'écris ni HTML ni code.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          ops: {
+            type: "array",
+            minItems: 1,
+            maxItems: 6,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                op: {
+                  type: "string",
+                  enum: ["compose", "set_style", "set_palette", "shift_palette", "add_effect", "remove_effect", "add_show", "remove_show", "swap_show", "budget_variant", "set_title"],
+                },
+                style: { type: "string", enum: [...DECK_STYLES] },
+                preset: { type: "string", enum: PALETTES.map((item) => item.name) },
+                colors: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    night: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+                    primary: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+                    secondary: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+                    accent: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+                  },
+                  required: ["night", "primary", "secondary", "accent"],
+                },
+                effect: { type: "string", enum: [...DECK_EFFECTS] },
+                slug: { type: "string" },
+                from: { type: "string" },
+                to: { type: "string" },
+                mode: { type: "string", enum: ["econome", "standard"] },
+                title: { type: "string" },
+                tagline: { type: "string" },
+              },
+              required: ["op"],
+            },
+          },
+        },
+        required: ["ops"],
+      },
+    },
+  },
 ];
 
 export type ToolOutcome = {
@@ -183,9 +235,15 @@ export type ToolOutcome = {
   blocks: MiaBlock[];
   quote: QuoteModel | null;
   forModel: unknown;
+  deck?: MiaDeck;
 };
 
-export async function executeTool(call: LlmToolCall, brief: MiaBrief, corpus: string): Promise<ToolOutcome> {
+export async function executeTool(
+  call: LlmToolCall,
+  brief: MiaBrief,
+  corpus: string,
+  deck: MiaDeck | null = null
+): Promise<ToolOutcome> {
   let args: unknown = {};
   try {
     args = JSON.parse(call.function.arguments || "{}") as unknown;
@@ -214,6 +272,8 @@ export async function executeTool(call: LlmToolCall, brief: MiaBrief, corpus: st
         return directions(brief);
       case "offer_suggestions":
         return suggestions(brief, record);
+      case "edit_presentation":
+        return editPresentation(brief, record, deck);
       default:
         return fail(brief, "Outil inconnu.");
     }
@@ -472,6 +532,31 @@ function suggestions(brief: MiaBrief, record: Record<string, unknown>): ToolOutc
     blocks: [{ type: "suggestions", items }],
     quote: null,
     forModel: { shown: items.length },
+  };
+}
+
+function editPresentation(brief: MiaBrief, record: Record<string, unknown>, deck: MiaDeck | null): ToolOutcome {
+  const ops = deckOpsSchema.safeParse(record.ops);
+  if (!ops.success) return fail(brief, "Opérations invalides. Utilise les champs prévus, sans HTML ni code.");
+  const result = applyDeckOps(deck, brief, ops.data);
+  return {
+    ok: true,
+    brief,
+    blocks: [],
+    quote: null,
+    deck: result.deck,
+    forModel: {
+      ok: true,
+      version: result.deck.version,
+      style: result.deck.style,
+      palette: result.deck.palette.name,
+      budgetMode: result.deck.budgetMode,
+      shows: result.deck.showSlugs.map((slug) => {
+        const show = getShowBySlug(slug);
+        return show ? { slug, title: show.title, price: show.priceLabel } : { slug };
+      }),
+      notes: result.notes,
+    },
   };
 }
 

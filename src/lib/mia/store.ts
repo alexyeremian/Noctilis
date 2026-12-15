@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { readStoredDeck, type MiaDeck } from "@/lib/mia/deck";
 import { emptyBrief, type MiaBlock, type MiaBrief, type QuoteModel } from "@/lib/mia/types";
 
 export type StoredProject = {
   id: string;
   title: string;
   brief: MiaBrief;
+  deck: MiaDeck | null;
   updatedAt: string;
 };
 
@@ -18,7 +20,7 @@ export type StoredMessage = {
 };
 
 export async function listProjects(userId: string): Promise<StoredProject[]> {
-  const rows = await sql<{ id: string; title: string; brief: unknown; updated_at: string | Date }>(
+  const rows = await sql<{ id: string; title: string; brief: unknown; deck?: unknown; updated_at: string | Date }>(
     `SELECT id, title, brief, updated_at
      FROM mia_projects
      WHERE user_id = $1
@@ -31,7 +33,7 @@ export async function listProjects(userId: string): Promise<StoredProject[]> {
 
 export async function createProject(userId: string, title: string, brief: MiaBrief): Promise<StoredProject> {
   const id = randomUUID();
-  const rows = await sql<{ id: string; title: string; brief: unknown; updated_at: string | Date }>(
+  const rows = await sql<{ id: string; title: string; brief: unknown; deck?: unknown; updated_at: string | Date }>(
     `INSERT INTO mia_projects (id, user_id, title, brief)
      VALUES ($1, $2, $3, $4::jsonb)
      RETURNING id, title, brief, updated_at`,
@@ -41,8 +43,8 @@ export async function createProject(userId: string, title: string, brief: MiaBri
 }
 
 export async function readProject(userId: string, projectId: string): Promise<StoredProject | null> {
-  const rows = await sql<{ id: string; title: string; brief: unknown; updated_at: string | Date }>(
-    `SELECT id, title, brief, updated_at
+  const rows = await sql<{ id: string; title: string; brief: unknown; deck?: unknown; updated_at: string | Date }>(
+    `SELECT id, title, brief, deck, updated_at
      FROM mia_projects
      WHERE id = $1 AND user_id = $2`,
     [projectId, userId]
@@ -56,6 +58,15 @@ export async function saveBrief(userId: string, projectId: string, brief: MiaBri
      SET brief = $3::jsonb, updated_at = NOW()
      WHERE id = $1 AND user_id = $2`,
     [projectId, userId, JSON.stringify(brief)]
+  );
+}
+
+export async function saveDeck(userId: string, projectId: string, deck: MiaDeck): Promise<void> {
+  await sql(
+    `UPDATE mia_projects
+     SET deck = $3::jsonb, updated_at = NOW()
+     WHERE id = $1 AND user_id = $2`,
+    [projectId, userId, JSON.stringify(deck)]
   );
 }
 
@@ -185,6 +196,7 @@ function toProject(row: {
   id: string;
   title: string;
   brief: unknown;
+  deck?: unknown;
   updated_at: string | Date;
 }): StoredProject {
   const brief = asJson<MiaBrief>(row.brief);
@@ -203,6 +215,7 @@ function toProject(row: {
       decisions: brief.decisions ?? [],
       unknowns: brief.unknowns ?? [],
     },
+    deck: row.deck ? readStoredDeck(row.deck) : null,
     updatedAt: String(row.updated_at),
   };
 }
