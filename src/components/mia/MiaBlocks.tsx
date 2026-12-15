@@ -3,8 +3,9 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Stagger, TiltCard, staggerItem } from "@/components/mia/ui/motion";
+import { IgnMap } from "@/components/mia/ui/IgnMap";
 import type { MiaBlock, MapPoint, QuoteModel } from "@/lib/mia/types";
 
 export function MiaBlocks({
@@ -237,7 +238,15 @@ function PlaceCard({ place }: { place: Extract<MiaBlock, { type: "places" }>["pl
       <p className="mia-eyebrow">Lieu</p>
       <h3 className="mt-1 font-display text-lg text-white">{place.headline}</h3>
       <p className="mt-2 text-sm text-slate-300">{place.detail}</p>
-      {place.points.length > 0 ? <PointMap points={place.points} selected={selected} onSelect={setSelected} /> : null}
+      {place.points.length > 0 ? (
+        <IgnMap
+          points={place.points}
+          selectedId={selected?.id ?? null}
+          onSelect={(point) => setSelected(place.points.find((item) => item.id === point.id) ?? null)}
+          className="mt-3 h-64"
+          label={`Carte IGN : ${place.headline}`}
+        />
+      ) : null}
       {selected ? (
         <div className="mt-3 rounded-2xl border border-white/10 p-3">
           <p className="text-sm text-white">{selected.name}</p>
@@ -265,56 +274,6 @@ function PlaceCard({ place }: { place: Extract<MiaBlock, { type: "places" }>["pl
         ))}
       </ul>
     </TiltCard>
-  );
-}
-
-function PointMap({
-  points,
-  selected,
-  onSelect,
-}: {
-  points: MapPoint[];
-  selected: MapPoint | null;
-  onSelect: (point: MapPoint) => void;
-}) {
-  const reduce = useReducedMotion();
-  const lats = points.map((point) => point.lat);
-  const lngs = points.map((point) => point.lng);
-  const minLat = Math.min(...lats) - 0.2;
-  const maxLat = Math.max(...lats) + 0.2;
-  const minLng = Math.min(...lngs) - 0.2;
-  const maxLng = Math.max(...lngs) + 0.2;
-  const x = (lng: number) => ((lng - minLng) / (maxLng - minLng || 1)) * 320 + 16;
-  const y = (lat: number) => (1 - (lat - minLat) / (maxLat - minLat || 1)) * 180 + 16;
-  return (
-    <svg viewBox="0 0 352 212" role="img" aria-label="Repères géographiques" className="mt-3 w-full rounded-2xl bg-[#090b12]">
-      <rect x="0" y="0" width="352" height="212" fill="#090b12" />
-      {points.map((point) => (
-        <g key={point.id} onClick={() => onSelect(point)} className="cursor-pointer">
-          {reduce ? null : (
-            <motion.circle
-              cx={x(point.lng)}
-              cy={y(point.lat)}
-              r={6}
-              fill="none"
-              stroke="#38bdf8"
-              initial={{ r: 6, opacity: 0.8 }}
-              animate={{ r: 18, opacity: 0 }}
-              transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
-            />
-          )}
-          <circle
-            cx={x(point.lng)}
-            cy={y(point.lat)}
-            r={selected?.id === point.id ? 8 : 6}
-            fill={selected?.id === point.id ? "#c4b5fd" : "#38bdf8"}
-          />
-          <text x={x(point.lng) + 10} y={y(point.lat) + 4} fill="#e2e8f0" fontSize="11">
-            {point.name}
-          </text>
-        </g>
-      ))}
-    </svg>
   );
 }
 

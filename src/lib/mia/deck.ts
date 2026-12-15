@@ -28,6 +28,17 @@ export type MiaDeck = {
   showSlugs: string[];
   budgetMode: "standard" | "econome";
   notes: string[];
+  /** Lieu saisi dans le Studio ; sinon celui de la mémoire du projet. */
+  placeQuery?: string | null;
+  place?: DeckPlace | null;
+};
+
+export type DeckPlace = {
+  query: string;
+  label: string;
+  lat: number;
+  lng: number;
+  source: "geoplateforme" | "reference";
 };
 
 export const PALETTES: DeckPalette[] = [
@@ -120,6 +131,8 @@ export const deckOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("remove_show"), slug: z.string().max(80) }),
   z.object({ op: z.literal("swap_show"), from: z.string().max(80), to: z.string().max(80) }),
   z.object({ op: z.literal("budget_variant"), mode: z.enum(["econome", "standard"]) }),
+  z.object({ op: z.literal("refresh") }),
+  z.object({ op: z.literal("set_place"), query: z.string().trim().min(2).max(120) }),
   z.object({
     op: z.literal("set_title"),
     title: z.string().trim().min(1).max(80).optional(),
@@ -139,6 +152,17 @@ const storedDeckSchema = z.object({
   showSlugs: z.array(z.string()).max(4),
   budgetMode: z.enum(["standard", "econome"]),
   notes: z.array(z.string()).max(8),
+  placeQuery: z.string().max(120).nullable().optional(),
+  place: z
+    .object({
+      query: z.string().max(120),
+      label: z.string().max(200),
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      source: z.enum(["geoplateforme", "reference"]),
+    })
+    .nullable()
+    .optional(),
 });
 
 export function readStoredDeck(value: unknown): MiaDeck | null {
@@ -189,7 +213,10 @@ function applyOne(deck: MiaDeck, brief: MiaBrief, op: DeckOp): DeckApplyResult {
   switch (op.op) {
     case "compose": {
       const fresh = composeDeck(brief, op.style ?? deck.style);
-      return { deck: { ...fresh, title: deck.title || fresh.title }, notes: ["Présentation recomposée depuis le catalogue."] };
+      return {
+        deck: { ...fresh, title: deck.title || fresh.title, placeQuery: deck.placeQuery, place: deck.place },
+        notes: ["Présentation recomposée depuis le catalogue."],
+      };
     }
     case "set_style": {
       const meta = STYLE_META[op.style];
@@ -270,6 +297,10 @@ function applyOne(deck: MiaDeck, brief: MiaBrief, op: DeckOp): DeckApplyResult {
       });
       return { deck: { ...deck, showSlugs: [...new Set(slugs)], budgetMode: "econome" }, notes };
     }
+    case "refresh":
+      return { deck, notes: [] };
+    case "set_place":
+      return { deck: { ...deck, placeQuery: op.query, place: null }, notes: [`Lieu : ${op.query}.`] };
     case "set_title":
       return {
         deck: { ...deck, title: op.title ?? deck.title, tagline: op.tagline ?? deck.tagline },
@@ -359,8 +390,11 @@ export function parseDeckCommand(input: string): DeckOp[] | null {
     const match = named.find(([pattern]) => pattern.test(text));
     ops.push(match ? { op: "set_palette", preset: match[1] } : { op: "shift_palette" });
   }
+  const place = input.match(/lieu\s*[:：]\s*(.{2,120})/i);
+  if (place) ops.push({ op: "set_place", query: place[1].trim() });
   const title = input.match(/titre\s*[:：]\s*(.{1,80})/i);
   if (title) ops.push({ op: "set_title", title: title[1].trim() });
+  if (ops.length === 0 && /budget|personnes|invites|\bdate\b/.test(text) && /\d/.test(text)) ops.push({ op: "refresh" });
   return ops.length > 0 ? ops.slice(0, 6) : null;
 }
 
@@ -393,6 +427,16 @@ export type DeckSection =
     }
   | { id: "direction"; label: string; mood: string; keywords: string[]; paletteName: string; colors: DeckColors }
   | { id: "shows"; items: DeckShowView[] }
+  | {
+      id: "place";
+      status: "none" | "located";
+      query: string | null;
+      label: string;
+      lat: number | null;
+      lng: number | null;
+      source: string;
+      reminders: string[];
+    }
   | { id: "moodboard"; images: { src: string; alt: string; caption: string }[]; keywords: string[] }
   | {
       id: "budget";
@@ -480,6 +524,7 @@ export function resolveDeck(deck: MiaDeck, brief: MiaBrief): DeckView {
         setting: show.indoorOutdoor,
       })),
     },
+    placeSection(deck, brief, shows),
     {
       id: "moodboard",
       images: shows.flatMap((show) => show.gallery.slice(0, 2).map((item) => ({ src: item.src, alt: item.alt, caption: item.caption }))).slice(0, 6),
@@ -508,6 +553,53 @@ export function resolveDeck(deck: MiaDeck, brief: MiaBrief): DeckView {
     effects,
     notes: deck.notes,
     sections,
+  };
+}
+
+/** Le lieu à chercher : celui du Studio s'il existe, sinon la mémoire du projet. */
+export function deckPlaceQuery(deck: MiaDeck, brief: MiaBrief): string | null {
+  return deck.placeQuery?.trim() || brief.location?.trim() || null;
+}
+
+const PLACE_REMINDERS: Record<CategorySlug, string> = {
+  "drone-shows": "Drones : espace aérien et autorisations (DGAC, préfecture, mairie) à vérifier. La carte ne les tranche pas.",
+  "laser-shows": "Lasers : classe, public et voisinage aérien à faire valider.",
+  "mapping-video": "Mapping : accord du propriétaire du bâtiment, recul et alimentation à confirmer.",
+  "experiences-immersives": "Expérience immersive : surface, accès du public et alimentation à confirmer sur place.",
+  "spectacles-technologiques": "Scène : implantation, alimentation et sécurité du public à confirmer.",
+};
+
+function placeSection(deck: MiaDeck, brief: MiaBrief, shows: Show[]): DeckSection {
+  const query = deckPlaceQuery(deck, brief);
+  const reminders = [
+    "Le repère situe l'adresse ou la commune. Ce n'est ni un site validé, ni une autorisation.",
+    ...[...new Set(shows.map((show) => show.category))].map((category) => PLACE_REMINDERS[category]),
+  ];
+  const place = deck.place && query && deck.place.query === query ? deck.place : null;
+  if (!place) {
+    return {
+      id: "place",
+      status: "none",
+      query,
+      label: query ? `« ${query} » n'a pas été localisé.` : "Aucun lieu indiqué.",
+      lat: null,
+      lng: null,
+      source: query ? "La Géoplateforme n'a rien renvoyé de fiable. Aucun point n'est inventé." : "Indiquez un lieu à Mia, ou « lieu : Annecy » dans le Studio.",
+      reminders,
+    };
+  }
+  return {
+    id: "place",
+    status: "located",
+    query,
+    label: place.label,
+    lat: place.lat,
+    lng: place.lng,
+    source:
+      place.source === "geoplateforme"
+        ? "Point issu de la Géoplateforme (Base Adresse Nationale). Si ce n'est pas le bon endroit, précisez-le : « lieu : Chambord 41250 »."
+        : "Centre-ville connu : la Géoplateforme n'a pas répondu.",
+    reminders,
   };
 }
 

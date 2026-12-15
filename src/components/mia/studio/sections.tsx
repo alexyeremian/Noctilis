@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { Visual3D } from "@/components/mia/studio/Visual3D";
+import { IgnMap } from "@/components/mia/ui/IgnMap";
 import { EASE_OUT, Stagger, staggerItem, TiltCard } from "@/components/mia/ui/motion";
 import type { DeckEffect, DeckOp, DeckSection, DeckSectionId } from "@/lib/mia/deck";
 
@@ -168,6 +169,36 @@ function Shows({ section, onOps, busy }: SectionProps<"shows">) {
   );
 }
 
+function Place({ section }: SectionProps<"place">) {
+  return (
+    <div className="mia-card grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.5fr_1fr]">
+      <div className="min-h-[16rem]">
+        {section.status === "located" && section.lat !== null && section.lng !== null ? (
+          <IgnMap
+            points={[{ id: "lieu", name: section.label, lat: section.lat, lng: section.lng }]}
+            selectedId="lieu"
+            className="h-72 sm:h-80"
+            label={`Carte IGN : ${section.label}`}
+          />
+        ) : (
+          <div className="flex h-72 items-center justify-center rounded-2xl border border-dashed border-white/15 p-6 text-center text-sm text-slate-400">
+            {section.label}
+          </div>
+        )}
+      </div>
+      <div>
+        <SectionTitle eyebrow="Lieu" title={section.status === "located" ? section.label : "À préciser"} />
+        <p className="text-sm text-slate-300">{section.source}</p>
+        <ul className="mt-4 space-y-2 text-sm text-slate-400">
+          {section.reminders.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function Moodboard({ section }: SectionProps<"moodboard">) {
   if (section.images.length === 0) return null;
   return (
@@ -230,6 +261,9 @@ function Budget({ section }: SectionProps<"budget">) {
           </div>
         ))}
       </div>
+      {section.budgetEur !== null ? (
+        <BudgetGauge known={section.knownTotalEur} budget={section.budgetEur} unknown={section.unknownCount} />
+      ) : null}
       <div className="mt-6 grid gap-4 border-t border-white/10 pt-5 sm:grid-cols-3">
         <div>
           <p className="text-xs uppercase tracking-[0.14em] text-slate-500">Connu</p>
@@ -245,6 +279,49 @@ function Budget({ section }: SectionProps<"budget">) {
         </div>
       </div>
       <p className={`mt-4 text-sm ${tone}`}>{section.note}</p>
+    </div>
+  );
+}
+
+/** Part du budget déjà engagée par les prix d'appel connus. Les spectacles sur devis restent hors jauge. */
+function BudgetGauge({ known, budget, unknown }: { known: number; budget: number; unknown: number }) {
+  const reduce = useReducedMotion();
+  const ratio = budget > 0 ? known / budget : 0;
+  const shown = Math.min(ratio, 1);
+  const over = ratio > 1;
+  return (
+    <div className="mt-6 flex flex-col items-center gap-4 sm:flex-row sm:gap-8">
+      <svg viewBox="0 0 200 116" className="w-56 shrink-0" role="img" aria-label={`${Math.round(ratio * 100)} % du budget engagé par les prix connus`}>
+        <defs>
+          <linearGradient id="mia-gauge" x1="0" x2="1">
+            <stop offset="0%" stopColor="var(--d-1)" />
+            <stop offset="100%" stopColor={over ? "#fb7185" : "var(--d-2)"} />
+          </linearGradient>
+        </defs>
+        <path d="M 16 100 A 84 84 0 0 1 184 100" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="14" strokeLinecap="round" />
+        <motion.path
+          d="M 16 100 A 84 84 0 0 1 184 100"
+          fill="none"
+          stroke="url(#mia-gauge)"
+          strokeWidth="14"
+          strokeLinecap="round"
+          initial={reduce ? false : { pathLength: 0 }}
+          animate={{ pathLength: Math.max(shown, 0.001) }}
+          transition={{ duration: 1.1, ease: EASE_OUT }}
+        />
+        <text x="100" y="92" textAnchor="middle" className="fill-white font-display" fontSize="28">
+          {Math.round(ratio * 100)} %
+        </text>
+        <text x="100" y="110" textAnchor="middle" fill="#94a3b8" fontSize="10">
+          du budget, prix connus
+        </text>
+      </svg>
+      <p className="text-sm text-slate-300">
+        {over
+          ? `Les prix d'appel connus dépassent le budget de ${euro(known - budget)}.`
+          : `Reste ${euro(budget - known)} avant d'atteindre le budget indiqué.`}
+        {unknown > 0 ? ` ${unknown} spectacle${unknown > 1 ? "s" : ""} sur devis n'${unknown > 1 ? "y sont" : "y est"} pas compté${unknown > 1 ? "s" : ""}.` : ""}
+      </p>
     </div>
   );
 }
@@ -303,6 +380,7 @@ export const SECTION_RENDERERS: { [K in DeckSectionId]: (props: SectionProps<K>)
   visual3d: Visual,
   direction: Direction,
   shows: Shows,
+  place: Place,
   moodboard: Moodboard,
   budget: Budget,
   planning: Planning,
@@ -314,6 +392,7 @@ export const SECTION_LABELS: Record<DeckSectionId, string> = {
   visual3d: "Visualisation 3D",
   direction: "Direction",
   shows: "Spectacles",
+  place: "Lieu",
   moodboard: "Moodboard",
   budget: "Budget",
   planning: "Planning",

@@ -114,7 +114,7 @@ export default function MiaStudioCanvas({
             <input
               value={command}
               onChange={(event) => setCommand(event.target.value)}
-              placeholder="« ajoute un laser », « couleurs dorées », « titre : Nuit des 50 ans »…"
+              placeholder="« ajoute un laser », « lieu : Annecy », « budget 30 000 € », « couleurs dorées »…"
               className="input-dark w-full rounded-full px-4 py-2 text-sm"
             />
           </label>
