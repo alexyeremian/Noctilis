@@ -18,16 +18,16 @@ function hashToken(token: string): string {
 /** Compte connecté, ou visiteur dont le jeton a été émis ici. Ne crée aucune ligne. */
 export async function miaActor(
   request: NextRequest
-): Promise<{ userId: string | null; setGuest: string | null }> {
+): Promise<{ userId: string | null; setGuest: string | null; guest: boolean }> {
   const session = await getSession();
-  if (session) return { userId: session.userId, setGuest: null };
+  if (session) return { userId: session.userId, setGuest: null, guest: false };
   const token = request.cookies.get(MIA_GUEST_COOKIE)?.value ?? "";
-  if (!TOKEN.test(token)) return { userId: null, setGuest: null };
+  if (!TOKEN.test(token)) return { userId: null, setGuest: null, guest: true };
   const rows = await sql<{ user_id: string }>(
     `SELECT user_id FROM mia_guest_tokens WHERE token_hash = $1 AND expires_at > NOW()`,
     [hashToken(token)]
   );
-  return { userId: rows[0]?.user_id ?? null, setGuest: null };
+  return { userId: rows[0]?.user_id ?? null, setGuest: null, guest: true };
 }
 
 /** Nouveau visiteur. À n'appeler qu'après le quota, et seulement pour une conversation valide. */

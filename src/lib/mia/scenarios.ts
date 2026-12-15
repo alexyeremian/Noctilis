@@ -1,5 +1,5 @@
 import { runMiaTurn, runWithClient, type HistoryTurn } from "@/lib/mia/agent";
-import { claudeRequestBody, parseCompletionStream, MiaModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
+import { claudeRequestBody, parseCompletionStream, MiaModelError, publicModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import { executeTool } from "@/lib/mia/tools";
 import { emptyBrief } from "@/lib/mia/types";
@@ -19,6 +19,7 @@ export async function runMiaScenarios(): Promise<string[]> {
   notes.push(await scenarioStream());
   notes.push(await scenarioClaudeRequest());
   notes.push(await scenarioMissingModel());
+  notes.push(await scenarioBudgetStop());
   notes.push(await scenarioDeckTruth());
   notes.push(await scenarioDeckEdits());
   notes.push(await scenarioDeckByModel());
@@ -273,6 +274,33 @@ async function scenarioMissingModel(): Promise<string> {
     if (saved) process.env.ANTHROPIC_API_KEY = saved;
   }
   return "modèle absent : aucune réponse inventée";
+}
+
+async function scenarioBudgetStop(): Promise<string> {
+  let calls = 0;
+  const client = scripted(() => {
+    calls += 1;
+    return tools([{ name: "search_shows", arguments: { query: "drone" } }]);
+  });
+  try {
+    await runWithClient(
+      {
+        brief: emptyBrief(),
+        history: [],
+        message: "Un show de drones",
+        beforeModel: async () => {
+          if (calls >= 1) throw new MiaModelError("budget");
+        },
+      },
+      client
+    );
+    throw new Error("le plafond n'a pas arrêté Mia");
+  } catch (error) {
+    assert(error instanceof MiaModelError && error.code === "budget", "le second appel n'est pas refusé");
+  }
+  assert(calls === 1, "Claude a été rappelé après le plafond");
+  assert(publicModelError(new MiaModelError("budget")).includes("plafond"), "le message de plafond est absent");
+  return "plafond : le second appel Claude n'est pas lancé";
 }
 
 function call(name: string, args: unknown) {

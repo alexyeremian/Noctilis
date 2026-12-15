@@ -7,6 +7,17 @@ const MAX_TRACKED_KEYS = 2_000;
 
 const bucketMap = new Map<string, number[]>();
 
+function trimBuckets() {
+  if (bucketMap.size <= MAX_TRACKED_KEYS) return;
+  const drop = Math.ceil(bucketMap.size / 2);
+  let left = drop;
+  for (const key of bucketMap.keys()) {
+    bucketMap.delete(key);
+    left -= 1;
+    if (left <= 0) break;
+  }
+}
+
 function getClientKey(request: NextRequest, scope: string): string {
   const forwarded = request.headers.get("x-forwarded-for");
   const hops =
@@ -25,10 +36,7 @@ export function checkRateLimit(
 ): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const key = getClientKey(request, scope);
-
-  if (bucketMap.size > MAX_TRACKED_KEYS) {
-    bucketMap.clear();
-  }
+  trimBuckets();
 
   const timestamps = (bucketMap.get(key) ?? []).filter(
     (ts) => now - ts < WINDOW_MS
@@ -54,9 +62,7 @@ type Budget = { key: string; max: number; windowMs: number };
 /** Retient chaque quota ensemble, ou aucun. Un refus ne consomme pas les autres. */
 export function takeBudget(limits: Budget[]): boolean {
   const now = Date.now();
-  if (bucketMap.size > MAX_TRACKED_KEYS) {
-    bucketMap.clear();
-  }
+  trimBuckets();
   const fresh = limits.map((limit) => ({
     limit,
     timestamps: (bucketMap.get(limit.key) ?? []).filter(
