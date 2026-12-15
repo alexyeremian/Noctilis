@@ -2,7 +2,7 @@ import React, { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { BookingForm } from "@/components/forms/BookingForm";
-import { MiaStudio } from "@/components/mia/MiaStudio";
+import { MiaWorkspace } from "@/components/mia/MiaWorkspace";
 import { getSession } from "@/lib/auth/session";
 import { MIA_GUEST_COOKIE } from "@/lib/mia/guest";
 import { listProjects } from "@/lib/mia/store";
@@ -37,7 +37,7 @@ export default async function ReserverPage() {
           Décrivez l'événement. Mia répond à partir du catalogue, sans clé.
         </p>
         <div className="mt-6 h-[70vh] overflow-hidden rounded-3xl border border-white/10 bg-[#070910]">
-          <MiaStudio initialProjects={projects} />
+          <MiaWorkspace initialProjects={projects} />
         </div>
       </section>
 

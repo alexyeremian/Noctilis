@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MiaStudio } from "@/components/mia/MiaStudio";
+import { MiaWorkspace } from "@/components/mia/MiaWorkspace";
 import { getSession } from "@/lib/auth/session";
 import { listProjects } from "@/lib/mia/store";
 
@@ -20,8 +20,8 @@ export default async function MiaPage() {
       }))
     : [];
   return (
-    <div className="h-[calc(100vh-4rem)]">
-      <MiaStudio initialProjects={projects} />
+    <div className="relative h-[calc(100vh-4rem)]">
+      <MiaWorkspace initialProjects={projects} />
     </div>
   );
 }
