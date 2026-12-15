@@ -54,7 +54,7 @@ type OutBlock =
 type OutMessage = { role: "user" | "assistant"; content: string | OutBlock[] };
 
 export class MiaModelError extends Error {
-  constructor(public code: "missing_key" | "rejected_key" | "busy" | "timeout" | "upstream" | "empty") {
+  constructor(public code: "missing_key" | "rejected_key" | "busy" | "timeout" | "upstream" | "empty" | "budget") {
     super(code);
   }
 }
@@ -78,6 +78,9 @@ export function publicModelError(error: unknown): string {
     if (error.code === "busy") return "Le modèle est saturé. Réessayez dans un instant. Rien n'a été confirmé.";
     if (error.code === "timeout") return "Le modèle a mis trop de temps. La réponse n'est pas complète.";
     if (error.code === "empty") return "Le modèle n'a rien rédigé. Rien n'est confirmé à sa place.";
+    if (error.code === "budget") {
+      return "Le plafond d'appels du jour est atteint. Votre message est gardé, et Claude n'a pas été rappelé.";
+    }
   }
   return "Le modèle n'a pas répondu. Rien n'a été confirmé à sa place.";
 }
@@ -86,7 +89,7 @@ export function claudeRequestBody(turn: ModelTurn): Record<string, unknown> {
   const translated = toAnthropicMessages(turn.messages);
   const body: Record<string, unknown> = {
     model: claudeModel(),
-    max_tokens: 4096,
+    max_tokens: 1600,
     stream: true,
     thinking: { type: "between_tools" },
     output_config: { effort: "medium" },

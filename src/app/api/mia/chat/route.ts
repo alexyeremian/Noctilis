@@ -4,8 +4,9 @@ import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { runMiaTurn } from "@/lib/mia/agent";
 import { changedSections, resolveDeck, type DeckView } from "@/lib/mia/deck";
 import { locateDeck } from "@/lib/mia/deck-place";
+import { reserveClaudeCall } from "@/lib/mia/budget";
 import { guestCookieHeader, issueGuest, miaActor } from "@/lib/mia/guest";
-import { MiaModelError, publicModelError } from "@/lib/mia/llm";
+import { MiaModelError, modelReady, publicModelError } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import {
   appendMessage,
@@ -99,6 +100,16 @@ export async function POST(request: NextRequest) {
           onBlock: (block) => send("block", { block }),
           onAction: async (tool, ok) => {
             await logMiaAction(project.id, tool, ok).catch(() => undefined);
+          },
+          beforeModel: async () => {
+            if (!modelReady()) return;
+            let allowed = false;
+            try {
+              allowed = await reserveClaudeCall(userId, actor.guest || setGuest !== null);
+            } catch {
+              throw new MiaModelError("upstream");
+            }
+            if (!allowed) throw new MiaModelError("budget");
           },
         });
         let blocks: MiaBlock[] = result.blocks;

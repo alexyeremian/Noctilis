@@ -21,6 +21,8 @@ export type AgentTurn = {
   onDelta?: (text: string) => void;
   onBlock?: (block: MiaBlock) => void;
   onAction?: (tool: string, ok: boolean) => Promise<void>;
+  /** Avant chaque appel Claude. Doit refuser quand le plafond du jour est atteint. */
+  beforeModel?: () => Promise<void>;
 };
 
 export type AgentResult = {
@@ -52,6 +54,7 @@ export async function runWithClient(input: AgentTurn, client: ModelClient): Prom
   const seen = new Map<string, number>();
 
   for (let round = 0; round < 3; round += 1) {
+    await input.beforeModel?.();
     const turn = await client({ messages, tools: MIA_TOOLS, onDelta: input.onDelta, signal: input.signal });
     text += turn.text;
     if (turn.toolCalls.length === 0) break;
