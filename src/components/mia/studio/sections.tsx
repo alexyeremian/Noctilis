@@ -4,6 +4,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
+import { Visual3D } from "@/components/mia/studio/Visual3D";
 import { EASE_OUT, Stagger, staggerItem, TiltCard } from "@/components/mia/ui/motion";
 import type { DeckEffect, DeckOp, DeckSection, DeckSectionId } from "@/lib/mia/deck";
 
@@ -66,6 +67,10 @@ function Cover({ section }: SectionProps<"cover">) {
       </div>
     </div>
   );
+}
+
+function Visual({ section }: SectionProps<"visual3d">) {
+  return <Visual3D section={section} />;
 }
 
 function Direction({ section }: SectionProps<"direction">) {
@@ -295,6 +300,7 @@ function Constraints({ section }: SectionProps<"constraints">) {
 /** Un composant par type de section. Ajouter une section = un type dans deck.ts + une entrée ici. */
 export const SECTION_RENDERERS: { [K in DeckSectionId]: (props: SectionProps<K>) => React.ReactNode } = {
   cover: Cover,
+  visual3d: Visual,
   direction: Direction,
   shows: Shows,
   moodboard: Moodboard,
@@ -305,6 +311,7 @@ export const SECTION_RENDERERS: { [K in DeckSectionId]: (props: SectionProps<K>)
 
 export const SECTION_LABELS: Record<DeckSectionId, string> = {
   cover: "Couverture",
+  visual3d: "Visualisation 3D",
   direction: "Direction",
   shows: "Spectacles",
   moodboard: "Moodboard",

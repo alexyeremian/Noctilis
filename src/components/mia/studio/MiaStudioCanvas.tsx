@@ -183,7 +183,7 @@ function StudioSection({
     >
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
-          key={stamp}
+          key={section.id === "visual3d" ? "scene" : stamp}
           initial={reduce ? false : { opacity: 0, y: 14, filter: "blur(8px)" }}
           animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
           exit={reduce ? undefined : { opacity: 0, filter: "blur(6px)" }}

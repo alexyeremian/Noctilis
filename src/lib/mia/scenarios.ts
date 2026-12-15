@@ -315,7 +315,10 @@ async function scenarioDeckEdits(): Promise<string> {
   }
   const palette = applyDeckOps(first, brief, parseDeckCommand("change les couleurs") ?? []).deck;
   const changed = changedSections(before, resolveDeck(palette, brief));
-  assert(changed.length === 1 && changed[0] === "direction", `changer les couleurs a touché ${changed.join(", ")}`);
+  assert(
+    changed.length === 2 && changed.includes("direction") && changed.includes("visual3d"),
+    `changer les couleurs a touché ${changed.join(", ")}`
+  );
   const laser = applyDeckOps(first, brief, parseDeckCommand("ajoute un laser") ?? []).deck;
   assert(laser.showSlugs.some((slug) => getShowBySlug(slug)?.category === "laser-shows"), "le laser n'a pas été ajouté");
   const futur = parseDeckCommand("plus futuriste");

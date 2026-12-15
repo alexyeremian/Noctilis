@@ -383,6 +383,14 @@ export type DeckShowView = {
 
 export type DeckSection =
   | { id: "cover"; title: string; tagline: string; facts: { label: string; value: string }[] }
+  | {
+      id: "visual3d";
+      effects: DeckEffect[];
+      style: DeckStyle;
+      colors: DeckColors;
+      poster: string | null;
+      caption: string;
+    }
   | { id: "direction"; label: string; mood: string; keywords: string[]; paletteName: string; colors: DeckColors }
   | { id: "shows"; items: DeckShowView[] }
   | { id: "moodboard"; images: { src: string; alt: string; caption: string }[]; keywords: string[] }
@@ -435,6 +443,17 @@ export function resolveDeck(deck: MiaDeck, brief: MiaBrief): DeckView {
         { label: "Lieu", value: brief.location ?? "À préciser" },
         { label: "Public", value: brief.attendees !== null ? `${brief.attendees.toLocaleString("fr-FR")} personnes` : "À préciser" },
       ],
+    },
+    {
+      id: "visual3d",
+      effects,
+      style: deck.style,
+      colors: deck.palette.colors,
+      poster: shows[0]?.coverImage ?? null,
+      caption:
+        effects.length > 0
+          ? "Visualisation conceptuelle : elle illustre la direction et les effets retenus, pas le spectacle réel de l'atelier."
+          : "Visualisation conceptuelle, sans spectacle retenu pour l'instant.",
     },
     {
       id: "direction",
