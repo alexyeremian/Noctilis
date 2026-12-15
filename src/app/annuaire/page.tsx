@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { DirectoryClient } from "@/components/directory/DirectoryClient";
 import { loadTechShowDirectory } from "@/lib/directory/tech-shows";
 
@@ -28,7 +29,12 @@ export default async function AnnuairePage({
           n&apos;ont pas de registre mondial ouvert : ils n&apos;apparaissent pas, et Noctilis n&apos;en ajoute pas.
         </p>
         <p className="mt-2 max-w-2xl text-sm text-slate-400">
-          Ce n&apos;est pas le catalogue Noctilis, et ce n&apos;est pas une liste exhaustive.
+          Ce n&apos;est pas le catalogue Noctilis, et ce n&apos;est pas une liste exhaustive. Les sociétés françaises dont le
+          code NAF est 82.30Z sont à part, dans les{" "}
+          <Link href="/annuaire/organisateurs" className="text-sky-300">
+            organisateurs de foires et salons
+          </Link>
+          .
         </p>
       </section>
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
