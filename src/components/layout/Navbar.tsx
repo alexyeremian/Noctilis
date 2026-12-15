@@ -16,6 +16,7 @@ export type NavViewer = {
 
 const BASE_LINKS = [
   { href: "/spectacles", label: "Spectacles" },
+  { href: "/annuaire", label: "Annuaire" },
   { href: "/entreprises", label: "Entreprises" },
 ];
 
@@ -40,7 +41,7 @@ export function Navbar({ viewer }: { viewer: NavViewer }) {
   const [scrolled, setScrolled] = useState(false);
   const showProposer = canSeeProposer(viewer?.role ?? null);
   const links = showProposer
-    ? [BASE_LINKS[0], { href: "/proposer", label: "Proposer" }, BASE_LINKS[1]]
+    ? [BASE_LINKS[0], { href: "/proposer", label: "Proposer" }, ...BASE_LINKS.slice(1)]
     : BASE_LINKS;
   const miaHref = "/mia";
   const primary =
