@@ -1,5 +1,5 @@
 import { runMiaTurn, runWithClient, type HistoryTurn } from "@/lib/mia/agent";
-import { parseCompletionStream, MiaModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
+import { claudeRequestBody, parseCompletionStream, MiaModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import { executeTool } from "@/lib/mia/tools";
 import { emptyBrief } from "@/lib/mia/types";
@@ -17,6 +17,7 @@ export async function runMiaScenarios(): Promise<string[]> {
   notes.push(await scenarioNoAvailability());
   notes.push(await scenarioNoInvention());
   notes.push(await scenarioStream());
+  notes.push(await scenarioClaudeRequest());
   notes.push(await scenarioMissingModel());
   notes.push(await scenarioDeckTruth());
   notes.push(await scenarioDeckEdits());
@@ -203,9 +204,12 @@ async function scenarioNoInvention(): Promise<string> {
 
 async function scenarioStream(): Promise<string> {
   const parts = [
-    'data: {"choices":[{"delta":{"content":"Bon"}}]}\n\n',
-    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"search_shows","arguments":"{\\"cate"}}]}}]}\n',
-    'data: {"choices":[{"delta":{"content":"jour","tool_calls":[{"index":0,"function":{"arguments":"gory\\":\\"drone-shows\\"}"}}]}}]}\n\ndata: [DONE]\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bon"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"jour"}}\n\n',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"c1","name":"search_shows","input":{}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"cate"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"gory\\":\\"drone-shows\\"}"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}\n\n',
   ];
   const received: string[] = [];
   const parsed = await parseCompletionStream(streamFrom(parts), (piece) => received.push(piece));
@@ -213,19 +217,60 @@ async function scenarioStream(): Promise<string> {
   assert(received.join("") === "Bonjour", "les deltas ne reconstruisent pas le texte");
   assert(parsed.toolCalls[0]?.function.name === "search_shows", "l'appel d'outil n'est pas reconstitué");
   assert(parsed.toolCalls[0]?.function.arguments.includes("drone-shows"), "les arguments d'outil sont coupés");
+  assert(parsed.replay?.some((block) => block.type === "tool_use") === true, "le bloc d'outil n'est pas conservé");
   return "flux : les tokens et l'appel d'outil sont reconstitués";
 }
 
+async function scenarioClaudeRequest(): Promise<string> {
+  const saved = process.env.MIA_MODEL;
+  delete process.env.MIA_MODEL;
+  try {
+    const body = claudeRequestBody({
+      messages: [
+        { role: "system", content: "Tu es Mia." },
+        { role: "user", content: "Un laser à Annecy" },
+        {
+          role: "assistant",
+          content: "Je cherche.",
+          replay: [
+            { type: "thinking", thinking: "", signature: "sig" },
+            { type: "text", text: "Je cherche." },
+            { type: "tool_use", id: "c1", name: "search_shows", input: { category: "laser-shows" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "c1", content: "{\"ok\":true}" },
+        { role: "tool", tool_call_id: "c2", content: "{\"ok\":false}" },
+      ],
+      tools: [],
+    });
+    assert(body.model === "claude-sonnet-5-5", `modèle inattendu : ${String(body.model)}`);
+    assert(!("temperature" in body), "un paramètre d'échantillonnage est envoyé");
+    assert((body.thinking as { type?: string }).type === "between_tools", "le mode de réflexion est absent");
+    const messages = body.messages as { role: string; content: string | { type: string }[] }[];
+    const assistant = messages.find((item) => item.role === "assistant");
+    assert(
+      Array.isArray(assistant?.content) && assistant.content.some((block) => block.type === "thinking"),
+      "la réflexion n'est pas renvoyée au tour suivant"
+    );
+    const last = messages.filter((item) => item.role === "user").at(-1);
+    const results = Array.isArray(last?.content) ? last.content.filter((block) => block.type === "tool_result") : [];
+    assert(results.length === 2, "les résultats d'outils ne sont pas groupés");
+  } finally {
+    if (saved) process.env.MIA_MODEL = saved;
+  }
+  return "claude : la requête part vers Anthropic, sans paramètre d'échantillonnage";
+}
+
 async function scenarioMissingModel(): Promise<string> {
-  const saved = process.env.XAI_API_KEY;
-  delete process.env.XAI_API_KEY;
+  const saved = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
   try {
     await runMiaTurn({ brief: emptyBrief(), history: [], message: "Bonjour" });
     throw new Error("une réponse a été produite sans modèle");
   } catch (error) {
     assert(error instanceof MiaModelError && error.code === "missing_key", "l'absence de clé n'est pas signalée");
   } finally {
-    if (saved) process.env.XAI_API_KEY = saved;
+    if (saved) process.env.ANTHROPIC_API_KEY = saved;
   }
   return "modèle absent : aucune réponse inventée";
 }

@@ -55,12 +55,15 @@ export async function runWithClient(input: AgentTurn, client: ModelClient): Prom
     const turn = await client({ messages, tools: MIA_TOOLS, onDelta: input.onDelta, signal: input.signal });
     text += turn.text;
     if (turn.toolCalls.length === 0) break;
+    const calls = turn.toolCalls.slice(0, 4);
+    const kept = new Set(calls.map((call) => call.id));
     messages.push({
       role: "assistant",
       content: turn.text || null,
-      tool_calls: turn.toolCalls.slice(0, 4),
+      tool_calls: calls,
+      replay: turn.replay?.filter((block) => block.type !== "tool_use" || kept.has(block.id)),
     });
-    for (const call of turn.toolCalls.slice(0, 4)) {
+    for (const call of calls) {
       const key = `${call.function.name}:${call.function.arguments}`;
       const count = (seen.get(key) ?? 0) + 1;
       seen.set(key, count);
