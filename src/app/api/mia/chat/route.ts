@@ -3,6 +3,7 @@ import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { runMiaTurn } from "@/lib/mia/agent";
 import { changedSections, resolveDeck, type DeckView } from "@/lib/mia/deck";
+import { locateDeck } from "@/lib/mia/deck-place";
 import { guestCookieHeader, issueGuest, miaActor } from "@/lib/mia/guest";
 import { MiaModelError, publicModelError } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
@@ -107,8 +108,9 @@ export async function POST(request: NextRequest) {
         }
         await saveBrief(userId, project.id, result.brief);
         if (result.deck) {
-          if (result.deckChanged) await saveDeck(userId, project.id, result.deck);
-          const view = resolveDeck(result.deck, result.brief);
+          const deck = await locateDeck(result.deck, result.brief);
+          if (result.deckChanged || deck !== result.deck) await saveDeck(userId, project.id, deck);
+          const view = resolveDeck(deck, result.brief);
           const changed = changedSections(shownView, view);
           if (changed.length > 0) send("deck", { view, changed });
         }

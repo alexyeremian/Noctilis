@@ -6,7 +6,7 @@ export async function describePlace(brief: MiaBrief): Promise<PlaceCardModel> {
   const city = brief.location ? findCity(brief.location) : null;
   const reminders = regulatoryReminders(brief.categories, brief.constraints);
   if (brief.location) {
-    const geocoded = await geocode(brief.location);
+    const geocoded = await geocodeTrusted(brief.location);
     if (geocoded) {
       return {
         status: "geocoded",
@@ -68,7 +68,7 @@ export async function describePlace(brief: MiaBrief): Promise<PlaceCardModel> {
   };
 }
 
-function regulatoryReminders(categories: CategorySlug[], constraints: string[]): string[] {
+export function regulatoryReminders(categories: CategorySlug[], constraints: string[]): string[] {
   const notes = [
     "L'adéquation géographique, la faisabilité technique et la faisabilité réglementaire sont trois sujets distincts.",
   ];
@@ -89,10 +89,57 @@ function regulatoryReminders(categories: CategorySlug[], constraints: string[]):
   return notes;
 }
 
-async function geocode(query: string): Promise<{ name: string; lat: number; lng: number } | null> {
+const GENERIC = new Set([
+  "chateau", "domaine", "allee", "avenue", "boulevard", "chemin", "place", "route", "salle", "parc", "jardin", "jardins",
+  "centre", "ville", "pres", "proche", "cote", "plage", "port", "musee", "eglise", "abbaye", "mairie", "hotel", "lieu",
+  "dans", "pour", "avec", "sur", "les", "des", "une", "aux", "rue", "quai", "cours", "saint", "sainte",
+]);
+
+function plain(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function distinctive(query: string): string[] {
+  return plain(query)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 4 && !GENERIC.has(word));
+}
+
+/**
+ * La Base Adresse Nationale cherche des adresses, pas des monuments : « Château de Chambord »
+ * peut renvoyer une « Allée du Château » ailleurs. Un résultat n'est gardé que s'il contient
+ * un mot distinctif de la demande ; sinon on recherche ces seuls mots.
+ */
+export async function geocodeTrusted(query: string): Promise<{ name: string; lat: number; lng: number } | null> {
+  const words = distinctive(query);
+  const matches = (name: string) => {
+    const tokens = plain(name).split(/[^a-z0-9]+/);
+    return words.some((word) => tokens.includes(word));
+  };
+  const direct = await geocodeCandidates(query);
+  if (words.length === 0) return direct[0] ?? null;
+  const exact = direct.find((item) => matches(item.name));
+  if (exact) return exact;
+  const short = words.join(" ");
+  const towns = await geocodeCandidates(short, "municipality");
+  const town = towns.find((item) => matches(item.name));
+  if (town) return town;
+  const loose = await geocodeCandidates(short);
+  return loose.find((item) => matches(item.name)) ?? null;
+}
+
+export async function geocode(query: string): Promise<{ name: string; lat: number; lng: number } | null> {
+  return (await geocodeCandidates(query))[0] ?? null;
+}
+
+async function geocodeCandidates(
+  query: string,
+  type?: "municipality"
+): Promise<{ name: string; lat: number; lng: number }[]> {
   const url = new URL("https://data.geopf.fr/geocodage/search");
   url.searchParams.set("q", query);
-  url.searchParams.set("limit", "1");
+  url.searchParams.set("limit", "5");
+  if (type) url.searchParams.set("type", type);
   try {
     const response = await fetch(url, {
       headers: {
@@ -101,25 +148,29 @@ async function geocode(query: string): Promise<{ name: string; lat: number; lng:
       },
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) return null;
+    if (!response.ok) return [];
     const payload = (await response.json()) as {
       features?: {
         geometry?: { coordinates?: [number, number] };
-        properties?: { label?: string; score?: number };
+        properties?: { label?: string; score?: number; type?: string; postcode?: string; context?: string };
       }[];
     };
-    const feature = payload.features?.[0];
-    const coordinates = feature?.geometry?.coordinates;
-    if (!coordinates || coordinates.length < 2) return null;
-    const [lng, lat] = coordinates;
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    if (typeof feature.properties?.score === "number" && feature.properties.score < 0.5) return null;
-    return {
-      name: feature.properties?.label?.trim() || query,
-      lat,
-      lng,
-    };
+    return (payload.features ?? []).flatMap((feature) => {
+      const coordinates = feature.geometry?.coordinates;
+      if (!coordinates || coordinates.length < 2) return [];
+      const [lng, lat] = coordinates;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+      const props = feature.properties ?? {};
+      if (typeof props.score === "number" && props.score < 0.5) return [];
+      const label = props.label?.trim() || query;
+      const department = props.context?.split(",")[1]?.trim();
+      const name =
+        props.type === "municipality" && props.postcode
+          ? `${label} (${props.postcode}${department ? `, ${department}` : ""})`
+          : label;
+      return [{ name, lat, lng }];
+    });
   } catch {
-    return null;
+    return [];
   }
 }

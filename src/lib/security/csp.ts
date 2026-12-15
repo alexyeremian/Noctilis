@@ -12,7 +12,7 @@ export function contentSecurityPolicy(nonce: string): string {
     "object-src 'none'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://data.geopf.fr",
     "font-src 'self'",
     "connect-src 'self'",
     "media-src 'self'",

@@ -2,8 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { applyDeckOps, changedSections, deckOpsSchema, parseDeckCommand, resolveDeck } from "@/lib/mia/deck";
+import { locateDeck } from "@/lib/mia/deck-place";
+import { noteExplicitFacts } from "@/lib/mia/memory";
 import { issueGuest, miaActor, rememberGuest } from "@/lib/mia/guest";
-import { createProject, listProjects, logMiaAction, readProject, saveDeck } from "@/lib/mia/store";
+import { createProject, listProjects, logMiaAction, readProject, saveBrief, saveDeck } from "@/lib/mia/store";
 import { emptyBrief } from "@/lib/mia/types";
 import { checkRateLimit, parseBoundedJson, takeScopedBudget } from "@/lib/rate-limit";
 
@@ -64,10 +66,15 @@ export async function POST(request: NextRequest) {
   }
   const project = existing ?? (await createProject(userId, "Présentation Mia Studio", emptyBrief()));
   const before = project.deck ? resolveDeck(project.deck, project.brief) : null;
-  const result = applyDeckOps(project.deck, project.brief, ops);
+  const brief = body.data.command ? noteExplicitFacts(project.brief, body.data.command) : project.brief;
+  const briefChanged = JSON.stringify(brief) !== JSON.stringify(project.brief);
+  if (briefChanged) await saveBrief(userId, project.id, brief);
+  const result = applyDeckOps(project.deck, brief, ops);
+  if (briefChanged) result.deck = { ...result.deck, notes: [...result.deck.notes, "Mémoire du projet mise à jour."] };
+  result.deck = await locateDeck(result.deck, brief);
   await saveDeck(userId, project.id, result.deck);
   await logMiaAction(project.id, "studio_edit", true).catch(() => undefined);
-  const view = resolveDeck(result.deck, project.brief);
+  const view = resolveDeck(result.deck, brief);
 
   const response = NextResponse.json(
     {

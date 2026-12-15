@@ -500,12 +500,31 @@ textarea.field-control {
   to { background-position: -200% 0; }
 }
 
+.mia-map-night img {
+  filter: invert(1) hue-rotate(195deg) brightness(0.78) contrast(0.95) saturate(0.55);
+}
+
+.mia-map-photo img {
+  filter: brightness(0.72) saturate(0.85);
+}
+
+.mia-map-ping {
+  border: 2px solid rgba(56, 189, 248, 0.8);
+  animation: miaPing 1.8s ease-out infinite;
+}
+
+@keyframes miaPing {
+  from { transform: scale(1); opacity: 0.9; }
+  to { transform: scale(3.2); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mia-orb,
   .mia-orb--thinking,
   .mia-orb--speaking,
   .mia-wave i,
   .mia-caret::after,
+  .mia-map-ping,
   .mia-skeleton {
     animation: none !important;
   }

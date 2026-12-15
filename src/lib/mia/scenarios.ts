@@ -324,7 +324,17 @@ async function scenarioDeckEdits(): Promise<string> {
   const futur = parseDeckCommand("plus futuriste");
   assert(futur?.[0]?.op === "set_style", "« plus futuriste » non reconnu");
   assert(parseDeckCommand("bonjour, comment ça va ?") === null, "une phrase ordinaire a été prise pour une commande");
-  return "studio : moins cher, couleurs, laser et style modifient seulement ce qu'il faut";
+  const placeOps = parseDeckCommand("lieu : Annecy") ?? [];
+  assert(placeOps[0]?.op === "set_place", "« lieu : Annecy » non reconnu");
+  const unplaced = applyDeckOps(first, brief, placeOps).deck;
+  const pending = resolveDeck(unplaced, brief).sections.find((section) => section.id === "place");
+  assert(pending?.id === "place" && pending.status === "none" && pending.lat === null, "un point a été affiché sans géocodage");
+  const located = { ...unplaced, place: { query: "Annecy", label: "Annecy (74000, Haute-Savoie)", lat: 45.9, lng: 6.12, source: "geoplateforme" as const } };
+  const shown = resolveDeck(located, brief).sections.find((section) => section.id === "place");
+  assert(shown?.id === "place" && shown.status === "located", "le lieu géocodé n'est pas affiché");
+  const stale = resolveDeck({ ...located, placeQuery: "Lyon" }, brief).sections.find((section) => section.id === "place");
+  assert(stale?.id === "place" && stale.status === "none", "un ancien point est resté après changement de lieu");
+  return "studio : moins cher, couleurs, laser, style et lieu modifient seulement ce qu'il faut";
 }
 
 async function scenarioDeckByModel(): Promise<string> {
