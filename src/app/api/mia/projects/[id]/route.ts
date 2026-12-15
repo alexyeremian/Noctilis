@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { miaActor, rememberGuest } from "@/lib/mia/guest";
+import { resolveDeck } from "@/lib/mia/deck";
 import { deleteProject, listMessages, readProject, renameProject } from "@/lib/mia/store";
 import { checkRateLimit, parseBoundedJson } from "@/lib/rate-limit";
 
@@ -28,7 +29,7 @@ export async function GET(
   if (!project) return NextResponse.json({ error: "Ce projet est introuvable." }, { status: 404 });
   const messages = await listMessages(actor.userId, id);
   const response = NextResponse.json(
-    { project, messages },
+    { project, messages, deckView: project.deck ? resolveDeck(project.deck, project.brief) : null },
     { headers: { "Cache-Control": "no-store" } }
   );
   rememberGuest(response, actor.setGuest);

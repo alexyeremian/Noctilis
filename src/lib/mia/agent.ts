@@ -1,3 +1,4 @@
+import type { MiaDeck } from "@/lib/mia/deck";
 import { liveClient, MiaModelError, type LlmMessage, type ModelClient } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import { systemPrompt } from "@/lib/mia/prompt";
@@ -12,9 +13,11 @@ export type HistoryTurn = {
 
 export type AgentTurn = {
   brief: MiaBrief;
+  deck?: MiaDeck | null;
   history: HistoryTurn[];
   message: string;
   signal?: AbortSignal;
+  onDeck?: (deck: MiaDeck, brief: MiaBrief) => void;
   onDelta?: (text: string) => void;
   onBlock?: (block: MiaBlock) => void;
   onAction?: (tool: string, ok: boolean) => Promise<void>;
@@ -25,6 +28,8 @@ export type AgentResult = {
   text: string;
   blocks: MiaBlock[];
   quote: QuoteModel | null;
+  deck: MiaDeck | null;
+  deckChanged: boolean;
 };
 
 export async function runMiaTurn(input: AgentTurn): Promise<AgentResult> {
@@ -33,9 +38,11 @@ export async function runMiaTurn(input: AgentTurn): Promise<AgentResult> {
 
 export async function runWithClient(input: AgentTurn, client: ModelClient): Promise<AgentResult> {
   let brief = noteExplicitFacts(input.brief, input.message);
+  let deck = input.deck ?? null;
+  let deckChanged = false;
   const corpus = [input.message, ...input.history.filter((item) => item.role === "user").map((item) => item.text)].join("\n");
   const messages: LlmMessage[] = [
-    { role: "system", content: systemPrompt(brief) },
+    { role: "system", content: systemPrompt(brief, deck) },
     ...recentHistory(input.history),
     { role: "user", content: input.message },
   ];
@@ -66,8 +73,13 @@ export async function runWithClient(input: AgentTurn, client: ModelClient): Prom
               quote: null,
               forModel: { ok: false, error: "Cet appel a déjà échoué. Dis-le, et change de voie." },
             }
-          : await executeTool(call, brief, corpus);
+          : await executeTool(call, brief, corpus, deck);
       brief = outcome.brief;
+      if (outcome.deck) {
+        deck = outcome.deck;
+        deckChanged = true;
+        input.onDeck?.(deck, brief);
+      }
       quote = outcome.quote ?? quote;
       for (const block of outcome.blocks) {
         blocks.push(block);
@@ -80,16 +92,18 @@ export async function runWithClient(input: AgentTurn, client: ModelClient): Prom
         content: boundJson(outcome.forModel),
       });
     }
-    messages[0] = { role: "system", content: systemPrompt(brief) };
+    messages[0] = { role: "system", content: systemPrompt(brief, deck) };
   }
 
   const trimmed = text.trim();
-  if (!trimmed && blocks.length === 0) throw new MiaModelError("empty");
+  if (!trimmed && blocks.length === 0 && !deckChanged) throw new MiaModelError("empty");
   return {
     brief,
     text: trimmed || "Voici ce que les outils ont renvoyé. Le modèle n'a pas rédigé de synthèse.",
     blocks,
     quote,
+    deck,
+    deckChanged,
   };
 }
 

@@ -23,7 +23,10 @@ export type MiaSession = ReturnType<typeof useMiaSession>;
 
 export function useMiaSession(
   initialProjects: ProjectSummary[],
-  options: { onEvent?: (event: string, data: Record<string, unknown>) => void; onOpen?: (project: Record<string, unknown>) => void } = {}
+  options: {
+    onEvent?: (event: string, data: Record<string, unknown>) => void;
+    onOpen?: (opened: { project: Record<string, unknown>; deckView?: unknown } | null) => void;
+  } = {}
 ) {
   const [projects, setProjects] = useState(initialProjects);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function useMiaSession(
     const data = (await response.json()) as {
       project?: Record<string, unknown> & { title: string };
       messages?: MiaMessage[];
+      deckView?: unknown;
       error?: string;
     };
     if (!response.ok || !data.messages) {
@@ -59,7 +63,7 @@ export function useMiaSession(
     setProjectId(id);
     setTitle(data.project?.title ?? "");
     setMessages(data.messages.length > 0 ? data.messages : [WELCOME]);
-    if (data.project) optionsRef.current.onOpen?.(data.project);
+    if (data.project) optionsRef.current.onOpen?.({ project: data.project, deckView: data.deckView });
   }, []);
 
   const startNew = useCallback(() => {
@@ -67,7 +71,7 @@ export function useMiaSession(
     setTitle("");
     setMessages([WELCOME]);
     setError(null);
-    optionsRef.current.onOpen?.({});
+    optionsRef.current.onOpen?.(null);
   }, []);
 
   const rename = useCallback(
@@ -183,6 +187,7 @@ export function useMiaSession(
     setProjectId,
     setProjects,
     title,
+    setTitle,
     messages,
     pending,
     thinking,

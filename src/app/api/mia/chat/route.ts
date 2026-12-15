@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { assertSameOriginWrite } from "@/lib/auth/csrf";
 import { runMiaTurn } from "@/lib/mia/agent";
+import { changedSections, resolveDeck, type DeckView } from "@/lib/mia/deck";
 import { guestCookieHeader, issueGuest, miaActor } from "@/lib/mia/guest";
 import { MiaModelError, publicModelError } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
@@ -13,6 +14,7 @@ import {
   logMiaAction,
   readProject,
   saveBrief,
+  saveDeck,
   saveQuote,
 } from "@/lib/mia/store";
 import { emptyBrief, type MiaBlock, type MiaMessage } from "@/lib/mia/types";
@@ -80,8 +82,15 @@ export async function POST(request: NextRequest) {
       try {
         const projects = await projectList(userId);
         send("meta", { projectId: project.id, projects });
+        let shownView: DeckView | null = project.deck ? resolveDeck(project.deck, project.brief) : null;
         const result = await runMiaTurn({
           brief: project.brief,
+          deck: project.deck,
+          onDeck: (deck, brief) => {
+            const view = resolveDeck(deck, brief);
+            send("deck", { view, changed: changedSections(shownView, view) });
+            shownView = view;
+          },
           history: history.map((item) => ({ role: item.role, text: item.text, blocks: item.blocks })),
           message: body.data.message,
           signal: request.signal,
@@ -97,6 +106,12 @@ export async function POST(request: NextRequest) {
           blocks = result.blocks.map((block) => (block.type === "quote" ? { type: "quote", quote: saved } : block));
         }
         await saveBrief(userId, project.id, result.brief);
+        if (result.deck) {
+          if (result.deckChanged) await saveDeck(userId, project.id, result.deck);
+          const view = resolveDeck(result.deck, result.brief);
+          const changed = changedSections(shownView, view);
+          if (changed.length > 0) send("deck", { view, changed });
+        }
         const mia: MiaMessage = await appendMessage({
           projectId: project.id,
           role: "mia",
