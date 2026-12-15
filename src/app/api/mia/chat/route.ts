@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   if (!assertSameOriginWrite(request)) {
     return Response.json({ error: "Requête refusée." }, { status: 403 });
   }
-  const limit = checkRateLimit(request, "mia-chat", 8);
+  const limit = checkRateLimit(request, "mia-chat", 40);
   if (!limit.allowed) {
     return Response.json(
       { error: "Trop de messages. Réessayez dans un instant." },

@@ -1,9 +1,11 @@
 import { withTransaction, type SqlQuery } from "@/lib/db";
 
-/** Appels Claude autorisés par jour civil, à Paris. */
-const GUEST_CAP = readCap("MIA_DAILY_CALLS_GUEST", 6, 1, 30);
-const USER_CAP = readCap("MIA_DAILY_CALLS_USER", 20, 1, 80);
-const ALL_CAP = readCap("MIA_DAILY_CALLS_ALL", 40, 1, 200);
+/** Appels Claude autorisés par jour civil, à Paris.
+ *  La clé du site sert aux essais. Les plafonds laissent une longue session
+ *  et arrêtent un visiteur qui enverrait des messages sans fin. */
+const GUEST_CAP = readCap("MIA_DAILY_CALLS_GUEST", 120, 1, 500);
+const USER_CAP = readCap("MIA_DAILY_CALLS_USER", 200, 1, 1000);
+const ALL_CAP = readCap("MIA_DAILY_CALLS_ALL", 400, 1, 2000);
 
 export function claudeDailyCaps(): { guest: number; user: number; all: number } {
   return { guest: GUEST_CAP, user: USER_CAP, all: ALL_CAP };
