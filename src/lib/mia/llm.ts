@@ -373,3 +373,32 @@ function readStreamEvent(payload: unknown):
   }
   return { kind: "ignore" };
 }
+
+/** Un court appel sans outil. null si la clé manque ou si Claude ne répond pas. */
+export async function completeClaudeText(prompt: string): Promise<string | null> {
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!key) return null;
+  const response = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": ANTHROPIC_VERSION,
+    },
+    body: JSON.stringify({
+      model: claudeModel(),
+      max_tokens: 800,
+      messages: [{ role: "user", content: prompt.slice(0, 12_000) }],
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { content?: { type?: string; text?: string }[] };
+  if (!Array.isArray(payload.content)) return null;
+  const text = payload.content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+  return text || null;
+}

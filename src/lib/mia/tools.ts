@@ -1,4 +1,5 @@
 import { getShowBySlug } from "@/data/shows";
+import { searchOrganiserKnowledge } from "@/lib/inpi/knowledge";
 import {
   companyCard,
   companyConcepts,
@@ -12,7 +13,7 @@ import { applyDeckOps, DECK_EFFECTS, DECK_STYLES, deckOpsSchema, PALETTES, type 
 import { applyMemoryPatch, type MemoryPatch } from "@/lib/mia/memory";
 import { describePlace } from "@/lib/mia/places";
 import type { LlmTool, LlmToolCall } from "@/lib/mia/llm";
-import type { MiaBlock, MiaBrief, QuoteModel } from "@/lib/mia/types";
+import type { MiaBlock, MiaBrief, ProviderCardModel, QuoteModel } from "@/lib/mia/types";
 import type { CategorySlug } from "@/lib/types";
 
 const CATEGORY_SLUGS = [
@@ -52,6 +53,20 @@ export const MIA_TOOLS: LlmTool[] = [
             items: { type: "string", enum: ["eventLabel", "dateLabel", "location", "attendees", "budgetEur", "selectedShowSlug"] },
           },
         },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_organisers",
+      description:
+        "Cherche une société organisatrice de foires, salons ou congrès déjà enregistrée. Retourne le texte du registre et, si l'agent de lecture est passé, les extraits et les prix écrits sur son site. N'invente rien : si le site n'est pas lu, siteRead est faux.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: { query: { type: "string" } },
+        required: ["query"],
       },
     },
   },
@@ -274,6 +289,8 @@ export async function executeTool(
     switch (call.function.name) {
       case "update_memory":
         return updateMemory(brief, record, corpus);
+      case "search_organisers":
+        return searchOrganisers(brief, record);
       case "search_shows":
         return searchCompanies(brief, record);
       case "search_providers":
@@ -337,6 +354,43 @@ function updateMemory(brief: MiaBrief, record: Record<string, unknown>, corpus: 
       rejected: applied.rejected,
       reason: applied.rejected.length > 0 ? "Champ refusé : il n'apparaît pas dans ce que la personne a dit." : "Mémoire mise à jour.",
     },
+  };
+}
+
+async function searchOrganisers(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
+  const query = typeof record.query === "string" ? record.query.trim() : "";
+  if (query.length < 2) return fail(brief, "Précise un nom, une ville ou une prestation. Le registre entier n'est pas une réponse.");
+  const found = await searchOrganiserKnowledge(query);
+  const items = found.map(organiserCard);
+  return {
+    ok: true,
+    brief,
+    blocks: items.length > 0 ? [{ type: "providers", items }] : [],
+    quote: null,
+    forModel: {
+      companies: found,
+      rule: "Cite seulement le texte du registre, les extraits et les prix renvoyés. Si siteRead est faux, dis que le site n'a pas encore été lu. N'invente aucune prestation.",
+    },
+  };
+}
+
+function organiserCard(company: Awaited<ReturnType<typeof searchOrganiserKnowledge>>[number]): ProviderCardModel {
+  const price = company.prices.find((item) => item.priceLabel || item.amountEur !== null);
+  return {
+    id: company.siren,
+    name: company.name,
+    city: company.city ?? "Ville non publiée",
+    specialties: ["Organisation de foires, salons et congrès"],
+    image: "",
+    imageNote: company.siteRead ? "Pas de photo Noctilis. Notes tirées du site public." : "Le site public n'a pas encore été lu.",
+    coverage: "NAF 82.30Z",
+    priceLabel: price?.priceLabel ?? (price?.amountEur != null ? `${price.amountEur.toLocaleString("fr-FR")} €` : "Aucun prix publié sur le site"),
+    catalogNote: "Ces éléments servent à Mia. Un prix affiché est un prix écrit sur le site, pas un devis.",
+    certifications: [],
+    shows: [],
+    fit: company.excerpts.join(" ") || company.registryActivity || "Aucun texte utile n'est encore retenu.",
+    source: company.siteRead ? "Site lu pour Mia" : "Registre, site pas encore lu",
+    profileUrl: company.website,
   };
 }
 
