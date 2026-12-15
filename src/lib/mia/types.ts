@@ -59,6 +59,8 @@ export type ProviderCardModel = {
   certifications: string[];
   shows: { slug: string; title: string }[];
   fit: string;
+  source?: string;
+  profileUrl?: string | null;
 };
 
 export type MapPoint = {

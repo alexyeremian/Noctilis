@@ -669,7 +669,7 @@ export function deckForModel(deck: MiaDeck | null): string {
   const shows = deck.showSlugs.map((slug) => getShowBySlug(slug)?.title ?? slug).join(", ") || "aucun spectacle";
   return `v${deck.version} « ${deck.title} », direction ${STYLE_META[deck.style].label}, palette ${deck.palette.name}, ${
     deck.budgetMode === "econome" ? "version économe" : "version standard"
-  }, spectacles : ${shows}.`;
+  }, maquette visuelle : ${shows}. Ces titres ne sont pas des entreprises réelles.`;
 }
 
 function normalize(value: string): string {

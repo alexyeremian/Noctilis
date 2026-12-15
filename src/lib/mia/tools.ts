@@ -1,15 +1,19 @@
-import { getShowBySlug, SHOWS } from "@/data/shows";
-import { listBookedDatesForShow } from "@/lib/db";
-import { providersFor, toShowCard } from "@/lib/mia/catalog";
-import { compareShows } from "@/lib/mia/compare";
-import { buildConcepts } from "@/lib/mia/concepts";
+import { getShowBySlug } from "@/data/shows";
+import {
+  companyCard,
+  companyConcepts,
+  companyDirectory,
+  companyFacts,
+  companyQuote,
+  rankCompanies,
+  readCompanyPage,
+} from "@/lib/mia/companies";
 import { applyDeckOps, DECK_EFFECTS, DECK_STYLES, deckOpsSchema, PALETTES, type MiaDeck } from "@/lib/mia/deck";
 import { applyMemoryPatch, type MemoryPatch } from "@/lib/mia/memory";
 import { describePlace } from "@/lib/mia/places";
-import { buildEstimate } from "@/lib/mia/quotes";
 import type { LlmTool, LlmToolCall } from "@/lib/mia/llm";
 import type { MiaBlock, MiaBrief, QuoteModel } from "@/lib/mia/types";
-import type { CategorySlug, Show } from "@/lib/types";
+import type { CategorySlug } from "@/lib/types";
 
 const CATEGORY_SLUGS = [
   "drone-shows",
@@ -56,7 +60,7 @@ export const MIA_TOOLS: LlmTool[] = [
     function: {
       name: "search_shows",
       description:
-        "Cherche dans le catalogue réel. Passe le budget et le public déjà connus quand la personne veut rester dedans. Ne confirme ni une date ni une disponibilité. Les spectacles au-dessus du budget sont listés à part.",
+        "Cherche des entreprises réelles dans les annuaires ouverts (shows de drones, ateliers de mapping). Ne confirme ni un prix en euros, ni une date, ni une disponibilité. Le laser et l'immersif ne sont pas couverts : l'outil le dit, sans inventer de nom.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -75,7 +79,7 @@ export const MIA_TOOLS: LlmTool[] = [
     function: {
       name: "search_providers",
       description:
-        "Retourne les ateliers du catalogue qui portent les spectacles filtrés. La ville est celle de l'atelier, pas une preuve qu'il intervient sur le lieu du client.",
+        "Retourne des entreprises qui existent dans les annuaires ouverts. La ville publiée n'est pas une preuve qu'elles interviennent sur le lieu du projet. Avant de désigner la mieux adaptée, appelle read_company.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -104,7 +108,7 @@ export const MIA_TOOLS: LlmTool[] = [
     type: "function",
     function: {
       name: "compare_shows",
-      description: "Compare deux ou trois spectacles qui existent dans le catalogue, et seulement ceux-là.",
+      description: "Compare deux ou trois entreprises déjà renvoyées par la recherche, et seulement celles-là.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -118,7 +122,7 @@ export const MIA_TOOLS: LlmTool[] = [
     function: {
       name: "estimate_quote",
       description:
-        "Prépare une estimation à partir du prix d'appel catalogue. Ce n'est pas un devis ferme et ce n'est pas une demande envoyée.",
+        "Prépare un repère de prix pour une entreprise de l'annuaire. Sans prix publié en euros, le montant reste vide. Ce n'est pas un devis.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -132,7 +136,7 @@ export const MIA_TOOLS: LlmTool[] = [
     function: {
       name: "inspect_show",
       description:
-        "Donne les caractéristiques catalogue d'un spectacle et dit explicitement si la disponibilité est connue. Elle ne l'est pas.",
+        "Donne les faits publiés d'une entreprise de l'annuaire. La disponibilité n'est pas connue.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -144,8 +148,22 @@ export const MIA_TOOLS: LlmTool[] = [
   {
     type: "function",
     function: {
+      name: "read_company",
+      description:
+        "Lit la page publique d'une entreprise déjà listée par la recherche. L'identifiant doit venir de cette liste. N'invente pas d'adresse.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "draft_directions",
-      description: "Propose jusqu'à trois directions appuyées sur des spectacles réels du catalogue.",
+      description: "Propose jusqu'à trois directions appuyées sur des entreprises des annuaires ouverts.",
       parameters: { type: "object", additionalProperties: false, properties: {} },
     },
   },
@@ -181,7 +199,7 @@ export const MIA_TOOLS: LlmTool[] = [
     function: {
       name: "edit_presentation",
       description:
-        "Crée ou modifie la présentation de Mia Studio avec des opérations validées. compose la construit depuis le catalogue. Les spectacles ajoutés viennent du catalogue ; un prix « sur devis » reste inconnu. N'écris ni HTML ni code.",
+        "Crée ou modifie la maquette visuelle de Mia Studio. Ses titres sont une mise en scène, pas des entreprises à recommander. Les entreprises citées viennent de search_providers. N'écris ni HTML ni code.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -257,9 +275,9 @@ export async function executeTool(
       case "update_memory":
         return updateMemory(brief, record, corpus);
       case "search_shows":
-        return searchShows(brief, record);
+        return searchCompanies(brief, record);
       case "search_providers":
-        return searchProviders(brief, record);
+        return searchCompanies(brief, record);
       case "lookup_place":
         return lookupPlace(brief, record);
       case "compare_shows":
@@ -268,6 +286,8 @@ export async function executeTool(
         return estimate(brief, record);
       case "inspect_show":
         return inspect(brief, record);
+      case "read_company":
+        return readCompany(brief, record);
       case "draft_directions":
         return directions(brief);
       case "offer_suggestions":
@@ -320,84 +340,29 @@ function updateMemory(brief: MiaBrief, record: Record<string, unknown>, corpus: 
   };
 }
 
-function searchShows(brief: MiaBrief, record: Record<string, unknown>): ToolOutcome {
+async function searchCompanies(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
   const query = typeof record.query === "string" ? record.query : "";
-  const category = isCategory(record.category) ? record.category : null;
-  const maxBudget = typeof record.maxBudgetEur === "number" ? record.maxBudgetEur : null;
-  const attendees = typeof record.attendees === "number" ? record.attendees : null;
-  const setting = typeof record.setting === "string" ? record.setting : null;
-  if (!query && !category && maxBudget === null && attendees === null && !setting) {
-    return fail(brief, "Précise au moins un critère. Le catalogue entier n'est pas une réponse.");
+  const category = isCategory(record.category) ? record.category : brief.categories[0] ?? null;
+  if (!query && !category) return fail(brief, "Précise un métier ou un nom. L'annuaire entier n'est pas une réponse.");
+  const snapshot = await companyDirectory();
+  if (snapshot.entries.length === 0) {
+    return fail(brief, snapshot.notes.join(" ") || "Les annuaires ouverts n'ont pas répondu. Aucune entreprise n'est inventée.");
   }
-  const pool = SHOWS.filter((show) => {
-    if (category && show.category !== category) return false;
-    if (setting && show.indoorOutdoor !== setting) return false;
-    if (attendees !== null && attendees > show.audienceMax) return false;
-    if (query && !matches(show, query)) return false;
-    if (brief.dismissed.includes(show.slug)) return false;
-    return true;
-  });
-  const within: Show[] = [];
-  const unknown: Show[] = [];
-  const above: Show[] = [];
-  for (const show of pool) {
-    if (maxBudget === null || show.priceFromEur === null) {
-      if (maxBudget !== null && show.priceFromEur === null) unknown.push(show);
-      else within.push(show);
-    } else if (show.priceFromEur <= maxBudget) within.push(show);
-    else above.push(show);
-  }
-  const ranked = within.sort((left, right) => score(right, attendees, maxBudget) - score(left, attendees, maxBudget)).slice(0, 3);
-  const cards = ranked.map((show) => toShowCard(show, { ...brief, attendees, budgetEur: maxBudget }));
+  const found = rankCompanies(snapshot.entries, { text: query, category, place: brief.location });
+  const dismissed = new Set(brief.dismissed);
+  const hits = found.hits.filter((entry) => !dismissed.has(entry.id));
+  const items = hits.map((entry) => companyCard(entry, brief.location));
   return {
     ok: true,
     brief,
-    blocks: cards.length > 0 ? [{ type: "shows", items: cards }] : [],
+    blocks: items.length > 0 ? [{ type: "providers", items }] : [],
     quote: null,
     forModel: {
-      withinBudget: cards.map(publicShow),
-      priceUnknown: unknown.slice(0, 3).map((show) => ({
-        slug: show.slug,
-        title: show.title,
-        priceLabel: show.priceLabel,
-        note: "Prix non publié. Ne pas le présenter comme adapté au budget.",
-      })),
-      aboveBudget: above.slice(0, 5).map((show) => ({
-        slug: show.slug,
-        title: show.title,
-        priceFromEur: show.priceFromEur,
-        priceLabel: show.priceLabel,
-      })),
+      companies: hits.map(companyFacts),
+      uncovered: found.uncovered,
+      sources: snapshot.notes,
       availability: "non consultée",
-    },
-  };
-}
-
-function searchProviders(brief: MiaBrief, record: Record<string, unknown>): ToolOutcome {
-  const category = isCategory(record.category) ? record.category : null;
-  const query = typeof record.query === "string" ? record.query : "";
-  const shows = SHOWS.filter((show) => {
-    if (category && show.category !== category) return false;
-    if (query && !matches(show, query) && !normalize(show.provider.name).includes(normalize(query))) return false;
-    return true;
-  });
-  if (shows.length === 0) return fail(brief, "Aucun atelier du catalogue ne correspond.");
-  const items = providersFor(shows.slice(0, 6), brief).slice(0, 3);
-  return {
-    ok: true,
-    brief,
-    blocks: [{ type: "providers", items }],
-    quote: null,
-    forModel: {
-      providers: items.map((item) => ({
-        id: item.id,
-        name: item.name,
-        workshopCity: item.city,
-        coverage: item.coverage,
-        priceLabel: item.priceLabel,
-        shows: item.shows,
-        availability: "non consultée",
-      })),
+      next: hits.length > 0 ? "Appelle read_company sur une ou deux id avant de désigner la mieux adaptée." : "Aucune entreprise à lire.",
     },
   };
 }
@@ -424,34 +389,48 @@ async function lookupPlace(brief: MiaBrief, record: Record<string, unknown>): Pr
   };
 }
 
-function compare(brief: MiaBrief, record: Record<string, unknown>): ToolOutcome {
+async function compare(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
   const slugs = Array.isArray(record.slugs) ? record.slugs.filter((item): item is string => typeof item === "string") : [];
-  const shows = slugs.map((slug) => getShowBySlug(slug));
-  if (shows.some((show) => !show) || shows.length < 2) {
-    return fail(brief, "Un des spectacles demandés n'est pas au catalogue.");
-  }
-  const found = shows.filter((show): show is Show => Boolean(show)).slice(0, 3);
-  const comparison = compareShows(found);
+  const snapshot = await companyDirectory();
+  const found = slugs
+    .map((slug) => snapshot.entries.find((entry) => entry.id === slug))
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    .slice(0, 3);
+  if (found.length < 2) return fail(brief, "Une des entreprises demandées n'est pas dans l'annuaire ouvert.");
+  const items = found.map((entry) => companyCard(entry, brief.location));
+  const comparison = {
+    title: "Entreprises publiées",
+    columns: found.map((entry) => ({ id: entry.id, name: entry.name })),
+    rows: [
+      { label: "Métier", values: found.map((entry) => entry.trades.join(", ")) },
+      { label: "Offre", values: found.map((entry) => entry.offer) },
+      { label: "Lieu publié", values: found.map((entry) => entry.place) },
+      { label: "Prix", values: found.map((entry) => entry.priceLabel ?? "Non publié") },
+      { label: "Source", values: found.map((entry) => entry.source) },
+    ],
+    comment: "Comparaison des faits publiés. Ni disponibilité, ni devis Noctilis.",
+  };
   return {
     ok: true,
     brief,
     blocks: [
       { type: "comparison", comparison },
-      { type: "providers", items: providersFor(found, brief) },
+      { type: "providers", items },
     ],
     quote: null,
     forModel: comparison,
   };
 }
 
-function estimate(brief: MiaBrief, record: Record<string, unknown>): ToolOutcome {
+async function estimate(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
   const slug = typeof record.slug === "string" ? record.slug : "";
-  const show = getShowBySlug(slug);
-  if (!show) return fail(brief, "Ce spectacle n'est pas au catalogue. Aucune estimation créée.");
-  const quote = buildEstimate(brief, show);
+  const snapshot = await companyDirectory();
+  const entry = snapshot.entries.find((item) => item.id === slug);
+  if (!entry) return fail(brief, "Cette entreprise n'est pas dans l'annuaire ouvert. Aucune estimation créée.");
+  const quote = companyQuote(entry);
   return {
     ok: true,
-    brief: { ...brief, selectedShowSlug: show.slug, categories: [show.category] },
+    brief: { ...brief, selectedShowSlug: entry.id },
     blocks: [{ type: "quote", quote }],
     quote,
     forModel: {
@@ -468,36 +447,56 @@ function estimate(brief: MiaBrief, record: Record<string, unknown>): ToolOutcome
 
 async function inspect(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
   const slug = typeof record.slug === "string" ? record.slug : "";
-  const show = getShowBySlug(slug);
-  if (!show) return fail(brief, "Ce spectacle n'est pas au catalogue.");
-  const requests = await listBookedDatesForShow(show.slug).catch(() => [] as string[]);
-  const facts = {
-    slug: show.slug,
-    title: show.title,
-    provider: show.provider.name,
-    city: show.provider.city,
-    coverage: show.coverageZone,
-    priceLabel: show.priceLabel,
-    priceFromEur: show.priceFromEur,
-    duration: show.durationLabel,
-    audience: show.audienceLabel,
-    setting: show.indoorOutdoor,
-    leadTimeDays: show.leadTimeDays,
-    setup: show.setupTime,
-    technical: show.technicalSpecs,
-    availability: {
-      known: false,
-      explanation:
-        "Aucun calendrier prestataire n'est branché. Une date n'est pas libre parce qu'elle est absente des demandes déjà déposées sur la plateforme.",
-      platformRequestDates: requests,
-    },
-  };
-  return { ok: true, brief, blocks: [], quote: null, forModel: facts };
+  const snapshot = await companyDirectory();
+  const entry = snapshot.entries.find((item) => item.id === slug);
+  if (!entry) {
+    return {
+      ok: false,
+      brief,
+      blocks: [],
+      quote: null,
+      forModel: {
+        ok: false,
+        error: "Cette entreprise n'est pas dans l'annuaire ouvert.",
+        availability: {
+          known: false,
+          explanation: "Aucun calendrier prestataire n'est branché.",
+        },
+      },
+    };
+  }
+  return { ok: true, brief, blocks: [], quote: null, forModel: companyFacts(entry) };
 }
 
-function directions(brief: MiaBrief): ToolOutcome {
-  const items = buildConcepts(brief);
-  if (items.length === 0) return fail(brief, "Le catalogue ne donne aucune direction pour ce filtre.");
+async function readCompany(brief: MiaBrief, record: Record<string, unknown>): Promise<ToolOutcome> {
+  const id = typeof record.id === "string" ? record.id : "";
+  const snapshot = await companyDirectory();
+  const entry = snapshot.entries.find((item) => item.id === id);
+  if (!entry) return fail(brief, "Cette entreprise n'est pas dans l'annuaire ouvert. Sa page n'est pas lue.");
+  const excerpt = await readCompanyPage(entry);
+  return {
+    ok: excerpt !== null,
+    brief,
+    blocks: [],
+    quote: null,
+    forModel: {
+      ...companyFacts(entry),
+      pageExcerpt: excerpt,
+      pageNote: excerpt
+        ? "Extrait de la page publique. N'ajoute aucun fait qui n'y figure pas."
+        : "La page publique n'a pas pu être lue. Reste sur les faits de l'annuaire.",
+    },
+  };
+}
+
+async function directions(brief: MiaBrief): Promise<ToolOutcome> {
+  const snapshot = await companyDirectory();
+  const category = brief.categories[0] ?? "drone-shows";
+  const found = rankCompanies(snapshot.entries, { category, place: brief.location });
+  const items = companyConcepts(found.hits);
+  if (items.length === 0) {
+    return fail(brief, found.uncovered ?? "L'annuaire ouvert ne donne aucune entreprise pour ce filtre.");
+  }
   return {
     ok: true,
     brief,
@@ -566,43 +565,4 @@ function fail(brief: MiaBrief, error: string): ToolOutcome {
 
 function isCategory(value: unknown): value is CategorySlug {
   return typeof value === "string" && (CATEGORY_SLUGS as readonly string[]).includes(value);
-}
-
-function matches(show: Show, query: string): boolean {
-  const hay = normalize(`${show.title} ${show.subtitle} ${show.shortDescription} ${show.categoryLabel} ${show.provider.name}`);
-  return normalize(query)
-    .split(/\s+/)
-    .filter((word) => word.length > 2)
-    .every((word) => hay.includes(word));
-}
-
-function score(show: Show, attendees: number | null, budget: number | null): number {
-  let value = 0;
-  if (budget !== null && show.priceFromEur !== null && show.priceFromEur <= budget) value += 3;
-  if (attendees !== null && attendees >= show.audienceMin && attendees <= show.audienceMax) value += 4;
-  if (attendees !== null && attendees < show.audienceMin) value -= 2;
-  return value;
-}
-
-function publicShow(card: ReturnType<typeof toShowCard>) {
-  return {
-    slug: card.slug,
-    title: card.title,
-    providerName: card.providerName,
-    city: card.city,
-    priceLabel: card.priceLabel,
-    priceFromEur: card.priceFromEur,
-    duration: card.duration,
-    audience: card.audience,
-    setting: card.setting,
-    note: card.note,
-    availability: "non consultée",
-  };
-}
-
-function normalize(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "");
 }

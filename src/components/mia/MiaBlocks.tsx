@@ -101,11 +101,13 @@ function BlockView({
         {block.items.map((provider) => (
           <TiltCard key={provider.id} depth={4} className="p-4">
             <div className="flex gap-4">
-              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl">
-                <Image src={provider.image} alt="" fill sizes="80px" className="object-cover" />
-              </div>
+              {provider.image ? (
+                <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl">
+                  <Image src={provider.image} alt="" fill sizes="80px" className="object-cover" />
+                </div>
+              ) : null}
               <div className="min-w-0">
-                <p className="mia-eyebrow">Atelier</p>
+                <p className="mia-eyebrow">{provider.source ?? "Annuaire ouvert"}</p>
                 <h3 className="font-display text-lg text-white">{provider.name}</h3>
                 <p className="text-sm text-slate-400">{provider.city} · {provider.coverage}</p>
                 <p className="mt-1 text-sm text-slate-200">{provider.specialties.join(" · ")}</p>
@@ -122,6 +124,11 @@ function BlockView({
             </ul>
             {provider.certifications.length > 0 ? (
               <p className="mt-2 text-xs text-slate-500">{provider.certifications.join(" · ")}</p>
+            ) : null}
+            {provider.profileUrl ? (
+              <a href={provider.profileUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-sky-300">
+                Voir la fiche publiée
+              </a>
             ) : null}
           </TiltCard>
         ))}
@@ -180,16 +187,18 @@ function BlockView({
       <Stagger className="grid gap-3 md:grid-cols-3">
         {block.items.map((concept) => (
           <TiltCard key={concept.showSlug} className="flex flex-col overflow-hidden">
-            <div className="relative h-36 overflow-hidden rounded-t-[1.5rem]">
-              <Image
-                src={concept.image}
-                alt=""
-                fill
-                sizes="(max-width: 768px) 100vw, 300px"
-                className="object-cover transition-transform duration-700 group-hover:scale-[1.06]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c15] to-transparent" />
-            </div>
+            {concept.image ? (
+              <div className="relative h-36 overflow-hidden rounded-t-[1.5rem]">
+                <Image
+                  src={concept.image}
+                  alt=""
+                  fill
+                  sizes="(max-width: 768px) 100vw, 300px"
+                  className="object-cover transition-transform duration-700 group-hover:scale-[1.06]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c15] to-transparent" />
+              </div>
+            ) : null}
             <div className="flex flex-1 flex-col gap-2 p-4">
               <p className="mia-eyebrow text-sky-300/80">Direction</p>
               <h3 className="font-display text-xl text-white">{concept.name}</h3>
