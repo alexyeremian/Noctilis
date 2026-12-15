@@ -117,7 +117,10 @@ function Direction({ section }: SectionProps<"direction">) {
 function Shows({ section, onOps, busy }: SectionProps<"shows">) {
   return (
     <div>
-      <SectionTitle eyebrow="Spectacles du catalogue" title={section.items.length > 0 ? "La sélection" : "Aucun spectacle retenu"} />
+      <SectionTitle eyebrow="Maquette visuelle" title={section.items.length > 0 ? "La sélection" : "Aucun spectacle retenu"} />
+      <p className="mb-4 text-xs text-slate-500">
+        Ces titres servent à imaginer le spectacle. Les entreprises réelles sont celles que Mia affiche depuis l'annuaire.
+      </p>
       {section.items.length === 0 ? (
         <p className="text-sm text-slate-400">Ajoutez un effet depuis la barre d'outils, ou demandez-le à Mia.</p>
       ) : (

@@ -1,12 +1,56 @@
 import { runMiaTurn, runWithClient, type HistoryTurn } from "@/lib/mia/agent";
+import { readAllowlistedPage, useCompanySource, usePageReader } from "@/lib/mia/companies";
 import { claudeRequestBody, parseCompletionStream, MiaModelError, publicModelError, type LlmMessage, type ModelClient, type ModelResult } from "@/lib/mia/llm";
 import { noteExplicitFacts } from "@/lib/mia/memory";
 import { executeTool } from "@/lib/mia/tools";
 import { emptyBrief } from "@/lib/mia/types";
+import type { DirectoryEntry } from "@/lib/directory/tech-shows";
 import { getShowBySlug, SHOWS } from "@/data/shows";
 import { applyDeckOps, changedSections, parseDeckCommand, resolveDeck } from "@/lib/mia/deck";
 
+const FIXTURE: DirectoryEntry[] = [
+  {
+    id: "whirr:dronisos",
+    name: "Dronisos",
+    trades: ["Spectacle de drones", "Drones en intérieur"],
+    place: "France · global",
+    website: "https://www.dronisos.com/",
+    profileUrl: "https://whirrwork.com/providers/dronisos",
+    source: "Whirrwork",
+    offer: "Vend le spectacle",
+    priceLabel: "Prix publié ailleurs : à partir de 12 000 USD",
+  },
+  {
+    id: "whirr:skymagic",
+    name: "SkyMagic",
+    trades: ["Spectacle de drones"],
+    place: "Royaume-Uni",
+    website: null,
+    profileUrl: "https://whirrwork.com/providers/skymagic",
+    source: "Whirrwork",
+    offer: "Vend le matériel",
+    priceLabel: null,
+  },
+  {
+    id: "vj:lumiere",
+    name: "Atelier Lumière",
+    trades: ["Mapping vidéo"],
+    place: "Lyon, France",
+    website: "https://vjbooking.com/artists/lumiere",
+    profileUrl: "https://vjbooking.com/artists/lumiere",
+    source: "VJBooking",
+    offer: "Atelier de mapping",
+    priceLabel: null,
+  },
+];
+
 export async function runMiaScenarios(): Promise<string[]> {
+  useCompanySource(async () => ({
+    entries: FIXTURE,
+    notes: ["Shows de drones : Whirrwork.", "Mapping vidéo : VJBooking."],
+    fetchedAt: "2026-12-15T00:00:00.000Z",
+  }));
+  usePageReader(async (entry) => `Page publique de ${entry.name}. Vend des spectacles de drones en France.`);
   const notes: string[] = [];
   notes.push(await scenarioMemory());
   notes.push(await scenarioBudgetCeiling());
@@ -20,6 +64,7 @@ export async function runMiaScenarios(): Promise<string[]> {
   notes.push(await scenarioClaudeRequest());
   notes.push(await scenarioMissingModel());
   notes.push(await scenarioBudgetStop());
+  notes.push(await scenarioRealCompanies());
   notes.push(await scenarioDeckTruth());
   notes.push(await scenarioDeckEdits());
   notes.push(await scenarioDeckByModel());
@@ -49,12 +94,10 @@ async function scenarioBudgetCeiling(): Promise<string> {
     brief,
     "budget 6000"
   );
-  const payload = search.forModel as {
-    withinBudget: { priceFromEur: number | null }[];
-    aboveBudget: { priceFromEur: number | null }[];
-  };
-  assert(payload.withinBudget.every((item) => item.priceFromEur === null || item.priceFromEur <= 6000), "un spectacle trop cher est présenté comme adapté");
-  assert(payload.aboveBudget.length > 0, "les spectacles au-dessus du budget ont disparu");
+  const payload = search.forModel as { companies: { name: string; fitsBudget: boolean }[] };
+  assert(payload.companies.length > 0, "aucune entreprise réelle");
+  assert(payload.companies.every((item) => item.fitsBudget === false), "une entreprise sans prix en euros est vendue comme adaptée au budget");
+  assert(!payload.companies.some((item) => item.name === "Atelier Ciel Noir"), "une entreprise factice est revenue");
   const rejected = await executeTool(call("update_memory", { budgetEur: 99000 }), brief, "Finalement, je ne peux dépasser 6 000 €.");
   assert((rejected.forModel as { rejected: string[] }).rejected.includes("budgetEur"), "un budget inventé a été accepté");
   assert(rejected.brief.budgetEur === 6000, "le budget a été écrasé");
@@ -104,15 +147,14 @@ async function scenarioComplex(): Promise<string> {
       ]);
     }
     const joined = toolText(turn);
-    const slug = joined.match(/"slug":"([a-z0-9-]+)"/)?.[1];
-    if (slug && !joined.includes("compare_shows")) {
-      const second = slug === "constellation-imperiale" ? "essaim-de-cristal" : "constellation-imperiale";
+    const ids = [...joined.matchAll(/"id":"(whirr:[^"]+|vj:[^"]+)"/g)].map((item) => item[1]);
+    if (ids.length >= 2 && !joined.includes("compare_shows")) {
       return tools([
-        { name: "compare_shows", arguments: { slugs: [slug, second] } },
-        { name: "estimate_quote", arguments: { slug } },
+        { name: "compare_shows", arguments: { slugs: [ids[0], ids[1]] } },
+        { name: "estimate_quote", arguments: { slug: ids[0] } },
       ]);
     }
-    return text("Le repère est géocodé, ce n'est pas une autorisation. L'estimation reprend le prix d'appel, et la disponibilité n'est pas connue.");
+    return text("Le repère est géocodé, ce n'est pas une autorisation. L'estimation ne fixe pas de montant, et la disponibilité n'est pas connue.");
   });
   const message = "Trouve-moi un endroit original à proximité de Versailles pour organiser un spectacle de drones, compare les prestataires et prépare-moi un devis.";
   const result = await runWithClient({ brief: emptyBrief(), history: [], message }, client);
@@ -128,10 +170,10 @@ async function scenarioComplex(): Promise<string> {
   assert(comparison?.type === "comparison", "pas de comparaison");
   assert(quote?.type === "quote", "pas d'estimation");
   if (quote?.type === "quote") {
-    const show = getShowBySlug(quote.quote.showSlug);
-    assert(show?.priceFromEur === quote.quote.htEur, "le montant ne vient pas du catalogue");
+    assert(quote.quote.htEur === null, "un montant en euros a été inventé");
+    assert(quote.quote.providerName === "Dronisos", "l'estimation ne porte pas l'entreprise réelle");
     assert(quote.quote.status === "estimation", "l'estimation est présentée comme un devis ferme");
-    assert(quote.quote.kind === "estimation", "mauvais type de document");
+    assert(/pas un devis/i.test(quote.quote.disclaimer), "le prix publié est présenté comme un devis Noctilis");
   }
   assert(result.brief.location === "Versailles", "Versailles n'est pas en mémoire");
   assert(result.brief.categories.includes("drone-shows"), "les drones ne sont pas en mémoire");
@@ -301,6 +343,23 @@ async function scenarioBudgetStop(): Promise<string> {
   assert(calls === 1, "Claude a été rappelé après le plafond");
   assert(publicModelError(new MiaModelError("budget")).includes("plafond"), "le message de plafond est absent");
   return "plafond : le second appel Claude n'est pas lancé";
+}
+
+async function scenarioRealCompanies(): Promise<string> {
+  const drones = await executeTool(call("search_providers", { category: "drone-shows", query: "France" }), emptyBrief(), "drones en France");
+  const names = (drones.forModel as { companies: { name: string; id: string }[] }).companies.map((item) => item.name);
+  assert(names[0] === "Dronisos", "l'entreprise qui vend le spectacle en France n'est pas en tête");
+  assert(!names.includes("Atelier Ciel Noir"), "le catalogue factice est encore proposé");
+  const laser = await executeTool(call("search_shows", { category: "laser-shows" }), emptyBrief(), "laser");
+  const uncovered = (laser.forModel as { uncovered: string | null; companies: unknown[] }).uncovered ?? "";
+  assert(/laser/i.test(uncovered) && (laser.forModel as { companies: unknown[] }).companies.length === 0, "un show laser inventé a été ajouté");
+  const page = await executeTool(call("read_company", { id: "whirr:dronisos" }), emptyBrief(), "");
+  assert(/Page publique de Dronisos/.test(JSON.stringify(page.forModel)), "la page publique n'est pas lue");
+  const foreign = await executeTool(call("read_company", { id: "https://example.test" }), emptyBrief(), "");
+  assert(foreign.ok === false, "une adresse hors annuaire a été lue");
+  const blocked = await readAllowlistedPage({ ...FIXTURE[0], profileUrl: "https://169.254.169.254/latest" });
+  assert(blocked === null, "une adresse hors des annuaires a été ouverte");
+  return "annuaire : entreprises réelles, laser non inventé, page lue";
 }
 
 function call(name: string, args: unknown) {
